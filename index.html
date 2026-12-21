@@ -1363,9 +1363,9 @@ function resHtml(){if(MS.tab==='meals'){const ms=S.meals.filter(m=>m.n.toLowerCa
  const r=searchFoods(MS.q,MS.tab);return r.length?`<ul class="list">${r.map(f=>`<li><div class="t" data-a="pick" data-v="${f.id}"><b>${esc(f.n)}${f.rc?' <span class="tag">recipe</span>':''}</b><small>${esc(f.s||'')} · ${r0(f.k)} kcal · P ${r0(f.p)} C ${r0(f.c)} F ${r0(f.f)}${pkLine(f)}</small></div><button class="ib ${S.favs.includes(f.id)?'on':''}" data-a="favlist" data-v="${f.id}" aria-label="Favorite">${ic('star')}</button><button class="ib" data-a="pick" data-v="${f.id}" aria-label="Choose">${ic('chevR')}</button></li>`).join('')}</ul>`:`<p class="empty">Nothing found${MS.q?' for “'+esc(MS.q)+'”':' here yet'}. Try another word, or create it yourself.</p>`}
 function planDay(k){if(!S.plan[k])S.plan[k]={breakfast:[],lunch:[],dinner:[],snack:[]};MEALS.forEach(m=>{if(!S.plan[k][m[0]])S.plan[k][m[0]]=[]});return S.plan[k]}
 function placeEntries(c,list,mealOv){const meal=mealOv||c.meal||'snack';
- if(c.mode==='pl'){const d=tplDay(c.pk);if(d)d[meal].push(...list)}else if(c.mode==='plan')planDay(c.date)[meal].push(...list);else LW(c.date).f[meal].push(...list)}
+ if(c.mode==='pl'){const d=tplDay(c.pk);if(!d){toast('That plan day no longer exists. Nothing was added.');return false}d[meal].push(...list)}else if(c.mode==='plan')planDay(c.date)[meal].push(...list);else LW(c.date).f[meal].push(...list);return true}
 function addPicked(){const f=MS.sel,c=MS.ctx,q=MQ.qty;if(!(q>0))return toast('Enter a serving amount');const e=toEntry(f,q);
- if(c.mode==='recipe'){RD.items.push(e);toast('Added '+f.n)}else{placeEntries(c,[e],c.meal);pushRecent(f.id);toast(`Added ${f.n} · ${r0(f.k*q)} kcal`);checkAch();save()}
+ if(c.mode==='recipe'){RD.items.push(e);toast('Added '+f.n)}else{if(!placeEntries(c,[e],c.meal))return;pushRecent(f.id);toast(`Added ${f.n} · ${r0(f.k*q)} kcal`);checkAch();save()}
  MS.sel=null;MS.qty=1;setModal(addHtml());render()}
 function quickAddForm(){return mhd('Quick add')+`<form data-f="quick"><label>Name (optional)</label><input name="n" placeholder="e.g. Restaurant lunch" autofocus><div class="f2"><div><label>Calories</label><input name="k" inputmode="decimal" required></div><div><label>Protein (g)</label><input name="p" inputmode="decimal"></div><div><label>Carbs (g)</label><input name="c" inputmode="decimal"></div><div><label>Fat (g)</label><input name="f" inputmode="decimal"></div></div><button class="btn full mt">Add</button></form>`}
 function foodForm(f){f=f||{};const pk=f.pk||{},x=f.x||{},v=k=>f[k]!=null&&f[k]!==0?r1(f[k]):'',vv=n=>n>0?r1(n):'',ex=NUT.slice(4),groups=[...new Set(XNUT.map(n=>n[3]))];
@@ -1427,6 +1427,18 @@ function foodSummary(){const mode=V.fsum||'d',tabs=chips([['d','Daily'],['w','We
  <section class="card"><div class="hd"><h2>Weekly averages</h2><span class="mute sm">per logged day</span></div>${logged.length?NUT.map(n=>nrow(n[1],av(n[0]),T[n[0]],' '+n[2],LIMITS.has(n[0]),n[3])).join(''):'<p class="empty">No food logged this week.</p>'}</section>`}
 /* =================== PLAN =================== */
 const r2q=q=>{const v=Math.round(q*4)/4;return v<=0?.25:v};
+/* grocery helpers: one shared builder so every list (week, plan, calendar file) behaves the same */
+const gEsc=x=>String(x).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+const gWord=(hay,nd)=>nd.length>0&&new RegExp('(^|[^a-z0-9])'+gEsc(nd)+'(s|es)?($|[^a-z0-9])').test(hay);
+const gUnit=x=>{const m=String(x&&x.t||'').match(/ × (.*)$/);return m?m[1].toLowerCase():''};
+const gKey=x=>String(x.n||String(x.t||'').split(' · ')[0]).toLowerCase()+'|'+(x.u!=null?String(x.u).toLowerCase():gUnit(x));
+function groceryLines(entries){const map=new Map();
+ entries.forEach(e=>{if(!e||e.sk||e.lo)return;const r=e.rc&&S.recipes.find(x=>x.id===e.ref),ls=r?r.items.map(it=>({n:it.n,s:it.s,q:it.q*(e.q==null?1:e.q)/(r.serv||1)})):[{n:e.n,s:e.s,q:e.q==null?1:e.q}];
+  ls.forEach(l=>{const u=String(l.s||'serving'),key=String(l.n).toLowerCase()+'|'+u.toLowerCase(),o=map.get(key)||{n:l.n,s:l.s,u,q:0,key};o.q+=l.q;map.set(key,o)})});
+ return[...map.values()].filter(o=>!stockHas(o.n)).map(o=>({n:o.n,u:o.u,key:o.key,t:`${o.n} · ${r2q(o.q)} × ${o.u}`}))}
+function addGroceryLines(items,by,pw){let add=0,upd=0;items.forEach(i=>{const ex=S.grocery.find(x=>!x.done&&gKey(x)===i.key);
+ if(ex){if(ex.t!==i.t){ex.t=i.t;upd++}}else{const g={id:uid(),t:i.t,n:i.n,u:i.u,done:false};if(by)g.by=by;if(pw)g.pw=pw;S.grocery.push(g);add++}});return{add,upd}}
+const gToast=(r,none)=>r.add||r.upd?[r.add?`Added ${r.add} item${r.add>1?'s':''}`:'',r.upd?`Updated ${r.upd}`:''].filter(Boolean).join(' · '):none;
 function planT(k){const d=S.plan[k];return sum(d?entriesOf(d).filter(e=>!e.sk):[])}
 function viewPlan(){const sg=V.seg.plan;V.pd=V.pd||today();
  const head=`<div class="top"><div><p class="eyebrow">Meal planning</p><h1>${{planner:'Meal planner',plans:'My plans',recipes:'Recipes',grocery:'Grocery list',pantry:'Pantry',prep:'Meal prep'}[sg]}</h1></div></div>`;
@@ -1452,15 +1464,28 @@ function copyModal(kind){const k=V.pd,a=mon0(k);
  if(kind==='to')return mhd('Copy '+fd(k,{weekday:'long',month:'short',day:'numeric'}))+`<form data-f="copyto"><p class="mute mb">Pick the days that should get these meals.</p>${[0,1,2,3,4,5,6].map(i=>ak(a,i)).filter(x=>x!==k).map(x=>`<label class="opt"><span>${fd(x,{weekday:'long',month:'short',day:'numeric'})}</span><input type="checkbox" name="d" value="${x}"></label>`).join('')}<label>Or another date</label><input type="date" name="x"><label class="opt" style="margin-top:8px"><span>Replace what’s already planned</span><input type="checkbox" name="rep"></label><button class="btn full mt">Copy meals</button></form>`;
  return mhd('Copy meals into '+fd(k,{weekday:'long',month:'short',day:'numeric'}))+`<form data-f="copyfrom"><label>Copy from</label><input type="date" name="s" value="${ak(k,-1)}" required><label class="opt" style="margin-top:8px"><span>Replace what’s already planned</span><input type="checkbox" name="rep"></label><button class="btn full mt">Copy meals</button></form>`}
 const cloneEs=l=>l.map(e=>{const c={...e,id:uid()};delete c.lg;return c});
-function copyPlan(src,dst,rep){const s=S.plan[src];if(!s||!entriesOf(s).length)return 0;const d=planDay(dst);MEALS.forEach(([m])=>{d[m]=(rep?[]:d[m]).concat(cloneEs(s[m]||[]))});return 1}
-function weekGroceries(a,nw){const map=new Map();for(let i=0;i<7*(nw||1);i++){const d=S.plan[ak(a,i)];if(!d)continue;entriesOf(d).forEach(e=>{if(e.sk)return;const r=e.rc&&S.recipes.find(x=>x.id===e.ref),ls=r?r.items.map(it=>({n:it.n,s:it.s,q:it.q*(e.q||1)/(r.serv||1)})):[{n:e.n,s:e.s,q:e.q||1}];ls.forEach(l=>{const key=l.n.toLowerCase(),o=map.get(key)||{n:l.n,s:l.s,q:0};o.q+=l.q;map.set(key,o)})})}
- return[...map.values()].filter(o=>!stockHas(o.n)).map(o=>({n:o.n,t:`${o.n} · ${r1(r2q(o.q))} × ${o.s||'serving'}`}))}
+/* Copies one plan day onto another. Returns 1 if the day was copied, 0 if not.
+   - a day copied onto itself is ignored (it used to be wiped or doubled)
+   - copies are plain meals: they lose the "repeats" tag, so deleting a repeat rule leaves them alone
+   - a repeat meal is not copied where the repeat will already put it, so it is not doubled */
+function copyPlan(src,dst,rep){if(!src||!dst||src===dst)return 0;const s=S.plan[src];if(!s||!entriesOf(s).length)return 0;const d=planDay(dst);let added=0;
+ MEALS.forEach(([m])=>{const keep=rep?[]:d[m],add=[];
+  (s[m]||[]).forEach(e=>{const c=cloneEs([e])[0];
+   if(e.rl){const r=(S.rules||[]).find(x=>x.id===e.rl);
+    if(r&&!r.off&&r.days.includes(pd(dst).getDay())&&dst>=r.start&&dst>=today()&&(!r.end||dst<=r.end)&&(!r.upto||dst>r.upto||keep.some(x=>x.rl===r.id)))return}
+   delete c.rl;add.push(c)});
+  added+=add.length;d[m]=keep.concat(add)});return rep||added?1:0}
+/* empties a plan day; returns 1 if it had anything in it */
+function clearPlanDay(k){const d=S.plan[k];if(!d||!entriesOf(d).length)return 0;MEALS.forEach(([m])=>{d[m]=[]});return 1}
+function weekGroceries(a,nw){const es=[];for(let i=0;i<7*(nw||1);i++){const d=S.plan[ak(a,i)];if(d)es.push(...entriesOf(d))}
+ return groceryLines(es)}
 function viewGrocery_old(){const g=S.grocery,dn=g.filter(x=>x.done).length;
  return`<section class="card"><form data-f="grocery" class="row"><input name="t" placeholder="Add an item…" aria-label="Grocery item" required><button class="btn">${ic('plus','s')}</button></form><div class="chips mt"><button class="chip" data-a="makegrocery">${ic('cart','s')} Build from this week’s plan</button>${dn?`<button class="chip" data-a="cleargroc">Clear ${dn} checked</button>`:''}</div></section>
  <section class="card"><div class="hd"><h2>${ic('cart')} To buy</h2><span class="mute sm">${dn}/${g.length} checked</span></div>${g.length?g.slice().sort((a,b)=>a.done-b.done||(a.by||'9').localeCompare(b.by||'9')).map(x=>`<div class="row"><button class="chk ${x.done?'d':''} f1" data-a="gtoggle" data-v="${x.id}"><i>${ic('check')}</i><span>${esc(x.t)}${x.by?` <small class="mute">· buy ${fd(x.by,{weekday:'short',month:'short',day:'numeric'})}${x.pw?' · '+esc(x.pw):''}</small>`:''}</span></button><button class="ib" data-a="gdel" data-v="${x.id}" aria-label="Remove">${ic('x','s')}</button></div>`).join(''):'<p class="empty">Your list is empty. Plan some meals, then build it from the planner in one tap.</p>'}</section>`}
 const DOW=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 function viewPrep(){const p=S.prep,by=[...Array(7).keys()].map(i=>(i+1)%7).concat(['']),a=mon0(V.pd||today());
  return`<section class="card"><p class="mute sm mb">Batch-cook, chop and portion ahead so healthy choices are the easy ones.</p><form data-f="prep"><label style="margin-top:0">Task</label><input name="t" placeholder="e.g. Cook rice &amp; roast vegetables" required><label>Day</label><select name="day"><option value="">Any day</option>${[1,2,3,4,5,6,0].map(i=>`<option value="${i}">${DOW[i]}</option>`).join('')}</select><button class="btn full mt">${ic('plus','s')} Add prep task</button></form><div class="chips mt"><button class="chip" data-a="prepfromplan">Add prep for this week’s recipes</button></div></section>
+ ${p.some(x=>x.done)?'<div class="chips mb"><button class="chip" data-a="prepclear">Clear done tasks</button></div>':''}
  ${p.length?by.map(d=>{const l=p.filter(x=>String(x.day)===String(d));return l.length?`<section class="card"><div class="hd"><h2>${d===''?'Any day':DOW[d]}</h2></div>${l.map(x=>`<div class="row"><button class="chk ${x.done?'d':''} f1" data-a="ptoggle" data-v="${x.id}"><i>${ic('check')}</i><span>${esc(x.t)}${x.by?` <small class="mute">· ${fd(x.by,{weekday:'short',month:'short',day:'numeric'})}</small>`:''}</span></button><button class="ib" data-a="pdel" data-v="${x.id}" aria-label="Remove">${ic('x','s')}</button></div>`).join('')}</section>`:''}).join(''):'<section class="card"><p class="empty">No prep tasks yet.</p></section>'}`}
 
 /* =================== PROGRESS =================== */
@@ -1782,7 +1807,7 @@ const VIEWS={home:viewHome,nutrition:viewNutrition,fitness:viewFitness,journey:v
 // Keep legacy deep links working while presenting the redesigned six-destination navigation.
 const LEGACY_TABS={today:'home',food:'nutrition',plan:'journey',arena:'journey',profile:'wellness'};
 function viewHome(){const base=viewToday();const j=S.journey||{},p=j.programs?.find(x=>x.id===j.active),xp=j.xp||0,lv=Math.max(1,Math.floor(xp/500)+1),pct=(xp%500)/5;return `<div class="top"><div><p class="eyebrow">YOUR DAILY COMMAND CENTER</p><h1>Today</h1><p class="mute sm">${fd(today())} · ${p?`Week ${journeyWeek(p)} of ${p.weeks}`:'Your next step starts here'}</p></div><button class="btn soft sm" data-a="gotab" data-v="journey">View journey</button></div>${p?`<section class="card" style="border-top:4px solid var(--sage)"><div class="row sp"><div><p class="eyebrow">ACTIVE JOURNEY</p><h2>${esc(p.name)}</h2><p class="mute sm">${esc(p.focus||'Your personal program')}</p></div><span class="pill">Week ${journeyWeek(p)} / ${p.weeks}</span></div><div class="track mt"><i style="width:${Math.min(100,Math.round((journeyWeek(p)-1)/p.weeks*100))}%"></i></div><div class="row sp mt"><span class="sm mute">${p.start||'Start date not set'}</span><button class="lnk" data-a="gotab" data-v="journey">Open program →</button></div></section>`:`<section class="card"><h2>Start a journey</h2><p class="mute sm mt8">Build a program with daily plans, weekly themes, challenges, and milestones.</p><button class="btn primary mt" data-a="jnew">Create my first program</button></section>`}<section class="card"><div class="row sp"><h2>Today's missions</h2><span class="pill">${(j.missions||[]).filter(x=>x.done===today()).length} / ${(j.missions||[]).length||3}</span></div>${(j.missions?.length?j.missions:[{id:'log',label:'Log your meals'},{id:'move',label:'Complete planned movement'},{id:'check',label:'Complete daily check-in'}]).map(m=>`<button class="row sp full" style="padding:12px 0;border:0;border-bottom:1px solid var(--line);background:none;text-align:left" data-a="jmission" data-v="${m.id}"><span>${m.done===today()?'☑':'○'} &nbsp;${esc(m.label)}</span><span class="mute sm">${m.done===today()?'Done':'Complete'}</span></button>`).join('')}</section><section class="card"><div class="row sp"><h2>Level ${lv} · ${xp} XP</h2><b class="orange">${500-(xp%500)} XP to next level</b></div><div class="track mt"><i style="width:${pct}%"></i></div><p class="mute xs mt8">Earn XP for consistency, planned workouts, check-ins, and weekly reviews—not for losing weight or eating less.</p></section><div class="cols"><section class="card"><h2>Tomorrow</h2><p class="mute sm mt8">See the next day's meals, movement, and missions.</p><button class="btn soft full mt" data-a="jpreview" data-v="tomorrow">Preview tomorrow</button></section><section class="card"><h2>Next week</h2><p class="mute sm mt8">Review your next weekly theme and schedule.</p><button class="btn soft full mt" data-a="jpreview" data-v="nextweek">Preview next week</button></section></div><details class="card"><summary><b>Detailed daily tracker</b><span class="mute sm"> · nutrition, weight, water, sleep, activity</span></summary><div class="mt">${base}</div></details>`}
-function viewNutrition(){const sub=V.seg.nutrition||'food';const tabs=seg([['food','Food diary'],['plans','Meal plans'],['recipes','Recipes'],['grocery','Groceries'],['pantry','Pantry'],['prep','Meal prep']],sub,'seg-nutrition');let body='';if(sub==='food')body=viewFood();else{V.seg.plan=sub==='plans'?'plans':sub;body=viewPlan()}return `<div class="top"><div><p class="eyebrow">FOOD · MEALS · NUTRITION</p><h1>Nutrition</h1></div></div>${tabs}${body}`}
+function viewNutrition(){const sub=V.seg.nutrition||'food';const tabs=seg([['food','Food diary'],['plans','Meal plans'],['recipes','Recipes'],['grocery','Groceries'],['haul','Haul planner'],['pantry','Pantry'],['prep','Meal prep']],sub,'seg-nutrition');let body='';if(sub==='food')body=viewFood();else{if(sub==='haul')body=viewHaul();else{V.seg.plan=sub;body=viewPlan()}}return `<div class="top"><div><p class="eyebrow">FOOD · MEALS · NUTRITION</p><h1>Nutrition</h1></div></div>${tabs}${body}`}
 function journeyWeek(p){if(!p.start)return 1;const a=new Date(p.start+'T12:00:00'),b=new Date(today()+'T12:00:00');return Math.max(1,Math.min(p.weeks,Math.floor((b-a)/604800000)+1))}
 function viewFitness(){const j=S.journey||(S.journey={}),logs=j.workouts||(j.workouts=[]),plans=j.fitnessPlans||(j.fitnessPlans=[]),todayLogs=logs.filter(x=>x.date===today());return `<div class="top"><div><p class="eyebrow">TRAINING · MOVEMENT · RECOVERY</p><h1>Fitness</h1><p class="mute sm">Your workouts, activity, and performance in one place.</p></div><button class="btn primary" data-a="fadd">+ Log workout</button></div><section class="card"><div class="row sp"><div><p class="eyebrow">TODAY</p><h2>${todayLogs.length?todayLogs.length+' session(s) logged':'No workouts logged yet'}</h2><p class="mute sm">Record what you actually did. Rest days count as part of a plan.</p></div><span class="iconbox"></span></div></section><div class="cols"><section class="card"><p class="mute sm">This week's sessions</p><h2>${logs.filter(x=>{const d=new Date(x.date+'T12:00:00'),n=new Date(today()+'T12:00:00');return (n-d)/86400000<7&&(n-d)/86400000>=0}).length}</h2></section><section class="card"><p class="mute sm">Fitness programs</p><h2>${plans.length}</h2></section></div><section class="card"><div class="row sp"><h2>Fitness programs</h2><button class="btn sm soft" data-a="fplan">+ Create</button></div>${plans.length?plans.map(p=>`<div class="row sp mt"><div><b>${esc(p.name)}</b><p class="mute xs">${p.weeks} weeks · ${esc(p.focus||'General fitness')}</p></div><span class="pill">${p.status||'Active'}</span></div>`).join(''):'<p class="mute sm mt8">Create a multiweek fitness program with weekly themes, workouts, and rest days.</p>'}</section><section class="card"><h2>Workout history</h2>${logs.length?logs.slice().reverse().slice(0,20).map(w=>`<div class="row sp mt" style="border-bottom:1px solid var(--line);padding:9px 0"><div><b>${esc(w.name)}</b><p class="mute xs">${w.date} · ${esc(w.type||'Workout')} · ${w.minutes||0} min</p></div><span class="pill">${w.effort||'Logged'}</span></div>`).join(''):'<p class="mute sm mt8">Your completed workouts will appear here.</p>'}</section><section class="card"><h2>Exercise library</h2><p class="mute sm mt8">Build a personal library of walking, treadmill, cycling, strength, mobility, and other exercises. You can record sets, reps, duration, distance, resistance, and notes.</p><button class="btn soft mt" data-a="exlib">Open exercise library</button></section><section class="card"><h2>Recovery</h2><p class="mute sm mt8">Record soreness, fatigue, effort, and rest days to understand how your training feels over time.</p><button class="btn soft mt" data-a="recovery">Log recovery</button></section>`}
 function viewJourney(){const j=S.journey||(S.journey={programs:[],xp:0,missions:[]}),programs=j.programs||[],active=programs.find(p=>p.id===j.active),sub=V.seg.journey||'overview';const tabs=seg([['overview','Overview'],['programs','Programs'],['calendar','Calendar'],['challenges','Challenges'],['rewards','Achievements']],sub,'seg-journey');if(sub==='programs')return `<div class="top"><div><p class="eyebrow">YOUR LONG-TERM PLAN</p><h1>My Programs</h1></div><button class="btn primary" data-a="jnew">+ New program</button></div>${tabs}${programs.length?programs.map(p=>`<section class="card"><div class="row sp"><div><h2>${esc(p.name)}</h2><p class="mute sm">${p.weeks} weeks · ${esc(p.focus||'Personal journey')}</p></div><span class="pill">${p.id===j.active?'Active':'Saved'}</span></div><p class="sm mt8">Starts ${p.start||'when you choose'}</p><div class="row mt"><button class="btn sm primary" data-a="jactivate" data-v="${p.id}">Make active</button><button class="btn sm soft" data-a="jedit" data-v="${p.id}">Edit</button></div></section>`).join(''):'<section class="card"><p>No programs yet. Create your first multiweek journey.</p><button class="btn primary mt" data-a="jnew">Create program</button></section>'}`;if(sub==='calendar')return `<div class="top"><div><p class="eyebrow">YOUR SCHEDULE</p><h1>Calendar</h1></div></div>${tabs}<section class="card"><div class="row sp"><h2>Upcoming schedule</h2><button class="btn sm soft" data-a="jpreview" data-v="nextweek">Next week</button></div>${calendarRows(active)}</section>`;if(sub==='challenges')return `<div class="top"><div><p class="eyebrow">WEEKLY MISSIONS</p><h1>Challenges</h1></div></div>${tabs}<section class="card"><h2>Featured challenges</h2>${(j.challenges||defaultChallenges()).map((c,i)=>`<div class="row sp mt"><div><b>${esc(c.name)}</b><p class="mute xs">${esc(c.desc)}</p></div><span class="pill">${c.xp} XP</span></div>`).join('')}</section>`;if(sub==='rewards')return `<div class="top"><div><p class="eyebrow">YOUR COLLECTION</p><h1>Achievements</h1></div></div>${tabs}<section class="card"><h2>Level ${Math.max(1,Math.floor((j.xp||0)/500)+1)}</h2><p class="mute sm">${j.xp||0} total XP</p><div class="track mt"><i style="width:${(j.xp||0)%500/5}%"></i></div></section><section class="card"><h2>Unlocked achievements</h2>${(j.achievements||[]).length?(j.achievements||[]).map(a=>`<p class="mt">${esc(a)}</p>`).join(''):'<p class="mute sm mt8">Your achievements will appear here as you complete challenges and programs.</p>'}</section>`;return `<div class="top"><div><p class="eyebrow">YOUR COMPLETE FITNESS JOURNEY</p><h1>Journey</h1><p class="mute sm">Plan ahead. Build routines. Celebrate progress.</p></div><button class="btn primary" data-a="jnew">+ New program</button></div>${tabs}<section class="card"><div class="row sp"><div><p class="eyebrow">ACTIVE JOURNEY</p><h2>${active?esc(active.name):'No active journey'}</h2><p class="mute sm">${active?`${active.weeks} weeks · ${esc(active.focus||'Personal transformation')}`:'Create a program to map out your next days, weeks, and months.'}</p></div><span class="pill">${active?'In progress':'Ready'}</span></div>${active?`<div class="track mt"><i style="width:${Math.min(100,journeyWeek(active)/active.weeks*100)}%"></i></div><p class="mute xs mt8">Week ${journeyWeek(active)} of ${active.weeks} · ${active.start||'Start date not set'}</p><div class="journey-map mt">${Array.from({length:active.weeks},(_,i)=>`<div class="week-node ${i+1<journeyWeek(active)?'done':i+1===journeyWeek(active)?'current':''}"><b>W${i+1}</b><span>${esc((active.themes||[])[i]||(['Getting started','Building consistency','Building endurance','Checkpoint'][i%4]))}</span></div>`).join('')}</div>`:''}</section><div class="cols"><section class="card"><h2>Tomorrow</h2><p class="mute sm mt8">Meals, movement, recovery, and missions.</p><button class="btn soft full mt" data-a="jpreview" data-v="tomorrow">Preview tomorrow</button></section><section class="card"><h2>Next week</h2><p class="mute sm mt8">See your next weekly focus and schedule.</p><button class="btn soft full mt" data-a="jpreview" data-v="nextweek">Preview next week</button></section><section class="card"><h2>Next month</h2><p class="mute sm mt8">Preview the next phase and upcoming checkpoints.</p><button class="btn soft full mt" data-a="jpreview" data-v="nextmonth">Preview next month</button></section><section class="card"><h2>XP & levels</h2><p class="mute sm mt8">${j.xp||0} XP · Level ${Math.max(1,Math.floor((j.xp||0)/500)+1)}</p></section></div><section class="card"><h2>Program milestones</h2><p class="mute sm mt8">Weekly check-ins, midpoint reviews, and final program reflections are scheduled from your active journey.</p><button class="btn soft mt" data-a="jreview">Complete weekly review</button></section>`}
@@ -1845,13 +1870,14 @@ const ACT={
  newfood:()=>openModal(foodForm()),
  editfood:v=>{const f=S.foods.find(x=>x.id===v);if(f)openModal(foodForm(f))},
  delfood:async v=>{if(await ask('Delete this food? Past diary entries stay as they are.')){S.foods=S.foods.filter(x=>x.id!==v);S.favs=S.favs.filter(x=>x!==v);S.recent=S.recent.filter(x=>x!==v);commit()}},
- addmeal:v=>{const m=S.meals.find(x=>x.id===v);if(!m)return;placeEntries(MS.ctx,cloneEs(m.items),MS.ctx.meal);toast('Added '+m.n);checkAch();save();render()},
+ addmeal:v=>{const m=S.meals.find(x=>x.id===v);if(!m)return;if(!placeEntries(MS.ctx,cloneEs(m.items),MS.ctx.meal))return;toast('Added '+m.n);checkAch();save();render()},
  /* diary */
  editentry:v=>{const [m,id]=v.split('|');entryModal('log',V.date,m,id)},
  planedit:v=>{const [m,id]=v.split('|');entryModal('plan',V.pd,m,id)},
  saveentry:()=>{const e=curEntry();if(!e)return;if(!(ES.qty>0))return toast('Enter a serving amount');e.q=ES.qty;
   if(ES.nm&&ES.nm!==ES.meal){const l=allMealLists(ES);rm(l[ES.meal],e.id);l[ES.nm].push(e)}closeModal();commit()},
- delentry:async()=>{const o={...ES};if(await ask('Remove this entry?','Remove')){rm(allMealLists(o)[o.meal],o.id);commit()}},
+ delentry:async()=>{const o={...ES};if(await ask('Remove this entry?','Remove')){const list=allMealLists(o)[o.meal],gone=list.find(e=>e.id===o.id);rm(list,o.id);
+   if(gone&&o.src!=='pl'&&o.src!=='plan'&&S.plan[o.k]){const all=entriesOf(S.plan[o.k]),left=entriesOf(LW(o.k).f),src=gone.from?all.find(e=>e.id===gone.from):all.find(e=>e.lg&&e.n===gone.n&&!left.some(d=>d.n===e.n));if(src&&!left.some(d=>d.from===src.id))delete src.lg}commit()}},
  savemeal:v=>openModal(mhd('Save as meal')+`<form data-f="savemeal" data-meal="${v}"><label style="margin-top:0">Meal name</label><input name="n" value="${esc((MEALS.find(m=>m[0]===v)||[0,'My meal'])[1])}" required autofocus><p class="xs mute mt8">Saved meals can be logged or planned again in one tap.</p><button class="btn full mt">Save meal</button></form>`),
  copymeal:v=>openModal(mhd('Copy meal')+`<form data-f="copymeal" data-meal="${v}"><label style="margin-top:0">To date</label><input type="date" name="d" value="${ak(V.date,1)}" required><label>As</label><select name="m">${MEALS.map(m=>`<option value="${m[0]}" ${m[0]===v?'selected':''}>${m[1]}</option>`).join('')}</select><button class="btn full mt">Copy</button></form>`),
  copyyest:v=>{const l=L(ak(V.date,-1)).f[v]||[];if(!l.length)return toast('Nothing logged for that meal yesterday');LW(V.date)[ 'f'][v].push(...cloneEs(l));toast('Copied '+l.length+' item'+(l.length>1?'s':''));commit()},
@@ -1878,14 +1904,16 @@ const ACT={
  'pwk-':()=>{V.pd=ak(V.pd,-7);render()},'pwk+':()=>{V.pd=ak(V.pd,7);render()},ptoday:()=>{V.pd=today();render()},pday:v=>{V.pd=v;render()},
  planadd:v=>openPlanAdd(v),
  copyto:()=>openModal(copyModal('to')),copyfrom:()=>openModal(copyModal('from')),
- plantolog:async()=>{if(await ask('Add everything planned for this day to your food diary?','Add to diary','Log planned meals')){const k=V.pd,p=S.plan[k]||{};MEALS.forEach(([m])=>{const l=(p[m]||[]).filter(e=>!e.lg&&!e.sk);LW(k).f[m].push(...cloneEs(l));l.forEach(e=>e.lg=1)});toast('Added to your diary for '+fd(k));commit()}},
+ plantolog:async()=>{if(await ask('Add everything planned for this day to your food diary?','Add to diary','Log planned meals')){const k=V.pd,p=S.plan[k]||{};MEALS.forEach(([m])=>{const l=(p[m]||[]).filter(e=>!e.lg&&!e.sk);LW(k).f[m].push(...cloneEs(l).map((c,i)=>(c.from=l[i].id,c)));l.forEach(e=>e.lg=1)});toast('Added to your diary for '+fd(k));commit()}},
  clearplan:async()=>{if(await ask('Clear all meals planned for this day?','Clear')){delete S.plan[V.pd];commit()}},
- copyweek:async()=>{if(await ask('Copy this week’s plan to next week? Anything already planned next week will be replaced.','Copy week','Copy week')){const a=mon0(V.pd);let n=0;for(let i=0;i<7;i++)n+=copyPlan(ak(a,i),ak(a,i+7),true);toast(n?'Copied to next week':'Nothing planned this week yet');commit()}},
- makegrocery:()=>{const items=weekGroceries(mon0(V.pd)),have=new Set(S.grocery.map(x=>x.t.toLowerCase()));let n=0;items.forEach(i=>{if(!have.has(i.t.toLowerCase())){S.grocery.push({id:uid(),t:i.t,done:false});n++}});
+ copyweek:async()=>{if(await ask('Copy this week’s plan to next week? Anything already planned next week will be replaced.','Copy week','Copy week')){const a=mon0(V.pd);let n=0,c=0;for(let i=0;i<7;i++){const src=ak(a,i),dst=ak(a,i+7);if(entriesOf(S.plan[src]||{}).length)n+=copyPlan(src,dst,true);else c+=clearPlanDay(dst)}
+ toast(n?`Copied ${n} day${n>1?'s':''} to next week`+(c?` and cleared ${c} that ${c>1?'are':'is'} empty this week`:''):c?`Cleared ${c} day${c>1?'s':''} next week to match this week`:'Nothing planned this week yet');commit()}},
+ makegrocery:()=>{const items=weekGroceries(mon0(V.pd)),have=new Set(S.grocery.filter(x=>!x.done).map(x=>x.t.toLowerCase()));let n=0;items.forEach(i=>{if(!have.has(i.t.toLowerCase())){S.grocery.push({id:uid(),t:i.t,done:false});n++}});
   if(!items.length)return toast('Plan some meals for this week first');toast(n?`Added ${n} item${n>1?'s':''} to your grocery list`:'Your list already has everything');V.seg.plan='grocery';V.anim=true;save();go('plan')},
  gtoggle:v=>{const x=S.grocery.find(i=>i.id===v);if(x)x.done=!x.done;save();render()},gdel:v=>{rm(S.grocery,v);save();render()},cleargroc:()=>{S.grocery=S.grocery.filter(x=>!x.done);save();render()},
  ptoggle:v=>{const x=S.prep.find(i=>i.id===v);if(x)x.done=!x.done;save();render()},pdel:v=>{rm(S.prep,v);save();render()},
- prepfromplan:()=>{const a=mon0(V.pd),seen=new Set(S.prep.map(x=>x.t.toLowerCase()));let n=0;for(let i=0;i<7;i++){const d=S.plan[ak(a,i)];if(!d)continue;entriesOf(d).filter(e=>e.rc).forEach(e=>{const t='Prep '+e.n,key=t.toLowerCase();if(!seen.has(key)){seen.add(key);S.prep.push({id:uid(),t,day:'',done:false});n++}})}toast(n?`Added ${n} prep task${n>1?'s':''}`:'No planned recipes to prep this week');save();render()},
+ prepclear:()=>{S.prep=S.prep.filter(x=>!x.done);save();render()},
+ prepfromplan:()=>{const a=mon0(V.pd),seen=new Set(S.prep.filter(x=>x.wk===a||(!x.done&&!x.wk&&!x.by)).map(x=>x.t.toLowerCase()));let n=0;for(let i=0;i<7;i++){const d=S.plan[ak(a,i)];if(!d)continue;entriesOf(d).filter(e=>e.rc&&!e.lo&&!e.sk&&!e.lg).forEach(e=>{const t='Prep '+e.n,key=t.toLowerCase();if(!seen.has(key)){seen.add(key);S.prep.push({id:uid(),t,day:'',done:false,wk:a});n++}})}toast(n?`Added ${n} prep task${n>1?'s':''}`:'No planned recipes to prep this week');save();render()},
  /* progress */
  weigh:v=>openModal(weighModal(v)),
  delweigh:async v=>{if(await ask('Delete this weigh-in?')){delete S.weights[v];closeModal(true);commit()}},
@@ -2254,7 +2282,7 @@ const FORM={
   if(o&&o!==d)delete S.weights[o];const was=S.weights[d];setWeight(d,kg);if(el.dataset.m)closeModal(true);
   const df=pv?wd(kg-S.weights[pv]):null;toast('Weight saved · '+wfmt(kg)+(df!=null&&Math.abs(df)>=.05&&was==null?' ('+(df<0?'−':'+')+f1(Math.abs(df))+' vs last)':''));commit()},
  quick:f=>{const c=MS&&MS.ctx;if(!c)return closeModal();const e={id:uid(),n:(f.get('n')||'').trim()||'Quick add',s:'',q:1,ref:null,rc:0,qa:1};NK.forEach(k=>e[k]=0);e.k=num(f.get('k'));e.p=num(f.get('p'));e.c=num(f.get('c'));e.f=num(f.get('f'));
-  if(!(e.k>=0))return toast('Enter calories as a number');if(e.k>10000)return toast('That looks too high. Please check the calories.');if(c.mode==='recipe'){RD.items.push(e)}else placeEntries(c,[e],c.meal);closeModal();toast('Added '+r0(e.k)+' kcal');commit()},
+  if(!(e.k>=0))return toast('Enter calories as a number');if(e.k>10000)return toast('That looks too high. Please check the calories.');if(c.mode==='recipe'){RD.items.push(e)}else if(!placeEntries(c,[e],c.meal))return;closeModal();toast('Added '+r0(e.k)+' kcal');commit()},
  food:(f,el)=>{const o={n:(f.get('n')||'').trim(),s:(f.get('s')||'').trim()||'1 serving'};if(!o.n)return toast('Please enter a name');
   {const NUMRE=/^\s*\d+([.,]\d+)?\s*$/,bad=[];['k','p','c','f','fi','su','as','sf'].forEach(k=>{const r=(f.get(k)||'').toString();if(r.trim()!==''&&!NUMRE.test(r))bad.push(k)});
    if(bad.length)return toast('Use plain numbers only (no negatives or letters)');
@@ -2271,8 +2299,8 @@ NK.forEach(k=>o[k]=Math.max(0,num(f.get(k))));
  qaedit:f=>{const e=curEntry();if(!e)return;e.n=(f.get('n')||'').trim()||'Quick add';e.k=Math.max(0,num(f.get('k')));closeModal();commit()},
  savemeal:(f,el)=>{const items=cloneEs(L(V.date).f[el.dataset.meal]||[]);if(!items.length)return closeModal();S.meals.push({id:'m'+uid(),n:(f.get('n')||'My meal').trim(),items});closeModal();toast('Meal saved. Find it under Saved meals.');commit()},
  copymeal:(f,el)=>{const items=cloneEs(L(V.date).f[el.dataset.meal]||[]);LW(f.get('d'))[ 'f'][f.get('m')].push(...items);closeModal();toast('Copied to '+fd(f.get('d')));commit()},
- copyto:f=>{const ds=f.getAll('d');if(f.get('x'))ds.push(f.get('x'));let n=0;ds.forEach(d=>{n+=copyPlan(V.pd,d,!!f.get('rep'))});closeModal();toast(n?`Copied to ${ds.length} day${ds.length>1?'s':''}`:'Pick at least one day');commit()},
- copyfrom:f=>{const n=copyPlan(f.get('s'),V.pd,!!f.get('rep'));closeModal();toast(n?'Meals copied':'Nothing planned on that day');commit()},
+ copyto:f=>{const x=f.get('x'),ds=[...new Set(f.getAll('d').concat(x?[x]:[]))].filter(d=>d&&d!==V.pd);if(!ds.length)return toast(x&&x===V.pd?'That’s the day you’re copying from. Pick another day':'Pick at least one day');let n=0;ds.forEach(d=>{n+=copyPlan(V.pd,d,!!f.get('rep'))});closeModal();toast(n?`Copied to ${n} day${n>1?'s':''}`:entriesOf(S.plan[V.pd]||{}).length?'Nothing new to copy. Repeat meals already cover this':'Nothing to copy. This day has no meals planned');commit()},
+ copyfrom:f=>{const src=f.get('s');if(src===V.pd)return toast('Pick a different day to copy from');const n=copyPlan(src,V.pd,!!f.get('rep'));closeModal();toast(n?'Meals copied':entriesOf(S.plan[src]||{}).length?'Nothing new to copy. Repeat meals already cover this':'Nothing planned on that day');commit()},
  grocery:(f,el)=>{const t=(f.get('t')||'').trim();if(t){S.grocery.push({id:uid(),t,done:false});save();render()}},
  prep:f=>{S.prep.push({id:uid(),t:(f.get('t')||'').trim(),day:f.get('day'),done:false});save();render()},
  meas:f=>{const d=f.get('d')||today(),o={};MEAS.forEach(([m])=>{const v=num(f.get(m));if(v>0)o[m]=mStore(m,v)});if(!Object.keys(o).length)return toast('Enter at least one measurement');S.meas[d]={...(S.meas[d]||{}),...o};toast('Measurements saved');commit()},
@@ -2344,7 +2372,7 @@ const lastWd=(k,wd)=>ak(k,-((pd(k).getDay()-wd+7)%7));
 const shortDow=k=>DOW[pd(k).getDay()].slice(0,3);
 const longDate=k=>fd(k,{weekday:'short',month:'short',day:'numeric'});
 function plShop(p,w){if(!p.start)return'';return lastWd(plDate(p,w,1),p.shop)}
-function plPrep(p,w){if(!p.start)return'';const sh=plShop(p,w);let pr=lastWd(plDate(p,w,1),p.prep);if(pr<sh)pr=ak(pr,7);return pr}
+function plPrep(p,w){if(!p.start)return'';const sh=plShop(p,w);let pr=lastWd(plDate(p,w,1),p.prep);if(pr<sh)pr=sh;return pr}
 function plStatus(p){if(!p.start)return null;const n=dd(p.start,today());if(n<0)return{before:true,n};if(n>=p.weeks*7)return{done:true};return{w:Math.floor(n/7)+1,d:n%7+1}}
 const plCount=p=>Object.values(p.days||{}).reduce((a,d)=>a+MEALS.reduce((b,m)=>b+((d&&d[m[0]])||[]).length,0),0);
 function plAt(k){const out=[];(S.plans||[]).forEach(p=>{if(!p.start)return;const n=dd(p.start,k);if(n>=0&&n<p.weeks*7)out.push({p,w:Math.floor(n/7)+1,d:n%7+1})});return out}
@@ -2352,9 +2380,8 @@ function plNudges(p){const out=[];if(!p.start)return out;const t=today();for(let
   if(ds===0)out.push(`Shopping day: buy Week ${w} groceries for ${p.n}.`);else if(ds>0&&ds<=2)out.push(`Shop for Week ${w} of ${p.n} on ${longDate(sh)}.`);
   if(dp===0)out.push(`Prep day: batch-cook for Week ${w} of ${p.n}.`);else if(dp>0&&dp<=2)out.push(`Prep for Week ${w} of ${p.n} on ${longDate(pr)}.`)}
  return out.slice(0,3)}
-function plWeekItems(p,w){const map=new Map();for(let d=1;d<=7;d++){const day=plRead(p,w,d);entriesOf(day).forEach(e=>{const r=e.rc&&S.recipes.find(x=>x.id===e.ref),ls=r?r.items.map(it=>({n:it.n,s:it.s,q:it.q*(e.q||1)/(r.serv||1)})):[{n:e.n,s:e.s,q:e.q||1}];ls.forEach(l=>{const key=l.n.toLowerCase(),o=map.get(key)||{n:l.n,s:l.s,q:0};o.q+=l.q;map.set(key,o)})})}
- return[...map.values()].filter(o=>!stockHas(o.n)).map(o=>({n:o.n,t:`${o.n} · ${r1(r2q(o.q))} × ${o.s||'serving'}`}))}
-function plPrepGroups(p,w){const map=new Map();for(let d=1;d<=7;d++){const day=plRead(p,w,d);MEALS.forEach(([m,ml])=>(day[m]||[]).forEach(e=>{if(!e.pp)return;const key=e.n.toLowerCase(),o=map.get(key)||{n:e.n,uses:[]};o.uses.push((p.start?shortDow(plDate(p,w,d)):'Day '+d)+' '+ml.toLowerCase());map.set(key,o)}))}
+function plWeekItems(p,w){const es=[];for(let d=1;d<=7;d++)es.push(...entriesOf(plRead(p,w,d)));return groceryLines(es)}
+function plPrepGroups(p,w){const map=new Map();for(let d=1;d<=7;d++){const day=plRead(p,w,d);MEALS.forEach(([m,ml])=>(day[m]||[]).forEach(e=>{if(!e.pp||e.lo||e.sk)return;const key=e.n.toLowerCase(),o=map.get(key)||{n:e.n,uses:[]};o.uses.push((p.start?shortDow(plDate(p,w,d)):'Day '+d)+' '+ml.toLowerCase());map.set(key,o)}))}
  return[...map.values()]}
 function planModal(p){p=p||{n:'',weeks:4,start:'',shop:6,prep:0};const wdOpts=v=>[1,2,3,4,5,6,0].map(i=>`<option value="${i}" ${+v===i?'selected':''}>${DOW[i]}</option>`).join('');
  return mhd(p.id?'Edit plan':'New plan')+`<form data-f="planset" data-id="${p.id||''}"><label style="margin-top:0">Plan name</label><input name="n" value="${esc(p.n)}" placeholder="e.g. Spring reset" required autofocus><label>How many weeks</label><input name="w" type="number" min="1" max="12" step="1" value="${p.weeks}" required><label>Start date (optional)</label><input type="date" name="s" value="${p.start||''}"><p class="xs mute mt8">Set it now or later. With a start date, every day gets a real date and Lunch can tell you when to shop and prep.</p><div class="f2"><div><label>Shop on</label><select name="sh">${wdOpts(p.shop)}</select></div><div><label>Prep on</label><select name="pr">${wdOpts(p.prep)}</select></div></div><button class="btn full mt">${p.id?'Save':'Create plan'}</button></form>`}
@@ -2389,7 +2416,7 @@ function planCard(k){ensureAuto(k);const pk=S.plan[k],un={};let n=0;if(pk)MEALS.
 function oftenList(mk){const ks=Object.keys(S.log).sort().slice(-30),c=new Map();ks.forEach(k=>{const l=(S.log[k]&&S.log[k].f&&S.log[k].f[mk])||[];l.forEach(e=>{const key=String(e.ref||e.n);const o=c.get(key)||{n:0,e:null};o.n++;o.e=e;c.set(key,o)})});
  return[...c.values()].filter(o=>o.n>=2).sort((a,b)=>b.n-a.n).slice(0,3).map(o=>o.e)}
 function oftenChips(mk){const l=oftenList(mk);if(!l.length)return'';return`<p class="xs mute mt8">You often have:</p><div class="chips">${l.map((e,i)=>`<button class="chip" data-a="oftenadd" data-v="${mk}|${i}">${esc(e.n.length>26?e.n.slice(0,25)+'…':e.n)}</button>`).join('')}</div>`}
-function logPlanMeal(k,m){const pk=S.plan[k];if(!pk)return 0;const l=(pk[m]||[]).filter(e=>!e.lg&&!e.sk);if(!l.length)return 0;LW(k).f[m].push(...cloneEs(l).map(e=>{delete e.pp;return e}));l.forEach(e=>e.lg=1);return l.length}
+function logPlanMeal(k,m){const pk=S.plan[k];if(!pk)return 0;const l=(pk[m]||[]).filter(e=>!e.lg&&!e.sk);if(!l.length)return 0;LW(k).f[m].push(...cloneEs(l).map((e,i)=>{delete e.pp;e.from=l[i].id;return e}));l.forEach(e=>e.lg=1);return l.length}
 Object.assign(ACT,{
  plnew:()=>openModal(planModal()),
  pledit:()=>{const p=getPlan(V.plid);if(p)openModal(planModal(p))},
@@ -2404,11 +2431,11 @@ Object.assign(ACT,{
   const wkBlock=w=>`<details ${w===cw?'open':''}><summary class="lnk" style="cursor:pointer;margin-top:8px">Week ${w}</summary>${[1,2,3,4,5,6,7].filter(d=>!(w===cw&&d===cd)).map(d=>`<label class="opt"><span>Day ${d}${p.start?' · '+longDate(plDate(p,w,d)):''}</span><input type="checkbox" name="d" value="${plKey(w,d)}"></label>`).join('')}</details>`;
   openModal(mhd('Copy Week '+cw+' · Day '+cd)+`<form data-f="plcopy"><p class="mute mb">Pick the days that should get these meals.</p>${Array.from({length:p.weeks},(_,i)=>wkBlock(i+1)).join('')}<label class="opt" style="margin-top:8px"><span>Replace what’s already planned there</span><input type="checkbox" name="rep"></label><button class="btn full mt">Copy meals</button></form>`)},
  plcopywk:async()=>{const p=getPlan(V.plid),w=V.plw||1;if(!p||w>=p.weeks)return;if(await ask(`Copy Week ${w} to Week ${w+1}? Anything already planned in Week ${w+1} will be replaced.`,'Copy week','Copy week')){for(let d=1;d<=7;d++){const src=plRead(p,w,d),dst=tplDay(p.id+'|'+plKey(w+1,d));MEALS.forEach(([m])=>{dst[m]=cloneEs(src[m]||[])})}toast(`Copied to Week ${w+1}`);commit()}},
- plflag:()=>{const p=getPlan(V.plid),w=V.plw||1;if(!p)return;let n=0;for(let d=1;d<=7;d++){const day=plRead(p,w,d);MEALS.forEach(([m])=>(day[m]||[]).forEach(e=>{if(e.rc&&!e.pp){e.pp=1;n++}}))}toast(n?`Flagged ${n} recipe${n>1?'s':''} for prep`:'No unflagged recipes this week');commit()},
+ plflag:()=>{const p=getPlan(V.plid),w=V.plw||1;if(!p)return;let n=0;for(let d=1;d<=7;d++){const day=plRead(p,w,d);MEALS.forEach(([m])=>(day[m]||[]).forEach(e=>{if(e.rc&&!e.pp&&!e.lo&&!e.sk){e.pp=1;n++}}))}toast(n?`Flagged ${n} recipe${n>1?'s':''} for prep`:'No unflagged recipes this week');commit()},
  plclr:async()=>{const p=getPlan(V.plid);if(!p)return;if(await ask('Clear all meals on this day?','Clear')){delete p.days[plKey(V.plw||1,V.pld||1)];commit()}},
- plshop:()=>{const p=getPlan(V.plid),w=V.plw||1;if(!p)return;const items=plWeekItems(p,w),by=plShop(p,w),have=new Set(S.grocery.map(x=>x.t.toLowerCase()));let n=0;items.forEach(i=>{if(!have.has(i.t.toLowerCase())){S.grocery.push({id:uid(),t:i.t,n:i.n,done:false,by,pw:p.n+' · Week '+w});n++}});
-  toast(!items.length?'Add meals to this week first':n?`Added ${n} item${n>1?'s':''} to your grocery list`:'Your list already has everything');commit()},
- plprep:()=>{const p=getPlan(V.plid),w=V.plw||1;if(!p)return;const gs=plPrepGroups(p,w),by=plPrep(p,w),seen=new Set(S.prep.map(x=>x.t.toLowerCase()));let n=0;gs.forEach(g=>{const t=`Prep ${g.n} (${g.uses.join(', ')})`;if(!seen.has(t.toLowerCase())){seen.add(t.toLowerCase());S.prep.push({id:uid(),t,day:p.prep,by,done:false});n++}});
+ plshop:()=>{const p=getPlan(V.plid),w=V.plw||1;if(!p)return;const items=plWeekItems(p,w),by=plShop(p,w),r=addGroceryLines(items,by,p.n+' · Week '+w);
+  toast(!items.length?'Add meals to this week first':gToast(r,'Your list already has everything'));commit()},
+ plprep:()=>{const p=getPlan(V.plid),w=V.plw||1;if(!p)return;const gs=plPrepGroups(p,w),by=plPrep(p,w),wk=by||p.id+':'+w,seen=new Set(S.prep.filter(x=>(x.wk||x.by)===wk||(!x.done&&!x.wk&&!x.by)).map(x=>x.t.toLowerCase()));let n=0;gs.forEach(g=>{const t=`Prep ${g.n} (${g.uses.join(', ')})`;if(!seen.has(t.toLowerCase())){seen.add(t.toLowerCase());S.prep.push({id:uid(),t,day:by?pd(by).getDay():p.prep,by,wk,done:false});n++}});
   toast(!gs.length?'Flag some meals as prep first':n?`Added ${n} prep task${n>1?'s':''}`:'Your prep list already has these');commit()},
  plapply:()=>{const p=getPlan(V.plid);if(!p)return;if(!plCount(p))return toast('Add some meals to the plan first');
   openModal(mhd('Put it on my planner')+`<form data-f="planapply"><p class="mute mb">Every day of ${esc(p.n)} is copied onto your Week planner, starting on the date you pick.</p><label style="margin-top:0">Day 1 is</label><input type="date" name="s" value="${p.start||today()}" required><label class="opt" style="margin-top:8px"><span>Replace what’s already planned on those days</span><input type="checkbox" name="rep"></label><button class="btn full mt">Add to my planner</button></form>`)},
@@ -2444,7 +2471,11 @@ CHG.plimport=async el=>{const f=el.files&&el.files[0];if(!f)return;let o;try{o=J
 const DOWS=['Su','Mo','Tu','We','Th','Fr','Sa'];
 const stripE=e=>{const c={...e,id:uid()};['lg','sk','sw','pp'].forEach(x=>delete c[x]);return c};
 function entTags(e){return`${e.rl?' <span class="tag">repeats</span>':''}${e.lo?' <span class="tag">leftover</span>':''}${e.sw?` <span class="tag">${e.sw===2?'swapped':'moved'}</span>`:''}${e.sk?' <span class="tag">skipped</span>':''}${e.lg?' <span class="tag">eaten</span>':''}`}
-const stockHas=n=>{const l=String(n).toLowerCase();return(S.stock||[]).some(x=>x&&l.includes(x))||(S.pantry||[]).some(p=>{const w=String(p.n||'').toLowerCase();return p.q>0&&w.length>2&&(l.includes(w)||(l.length>2&&w.includes(l)))})};
+const stockHas=n=>{const l=String(n).toLowerCase();return(S.stock||[]).some(x=>x&&gWord(l,String(x).toLowerCase()))};
+const pNear=n=>{const l=String(n).toLowerCase();return(S.pantry||[]).filter(p=>{const w=String(p.n||'').toLowerCase();return p.q>0&&w.length>2&&(gWord(l,w)||(l.length>2&&new RegExp('^'+gEsc(l)+'($|[^a-z0-9])').test(w)))})};
+const pNote=x=>x.done?'':pNear(x.n||String(x.t).split(' · ')[0]).slice(0,2).map(p=>`in pantry: ${r2q(p.q)}${p.u?' '+p.u:''}${String(p.n).toLowerCase()===String(x.n||'').toLowerCase()?'':' '+p.n}`).join(', ');
+const sing=n=>String(n||'').trim().toLowerCase().replace(/(oes)$/,'o').replace(/([^s])s$/,'$1');
+const gName=x=>sing(x.n||String(x.t).split(' · ')[0]);
 function ruleLabel(r){const d=r.days.slice().sort((a,b)=>(a+6)%7-(b+6)%7),all=d.length===7,wk=d.length===5&&[1,2,3,4,5].every(x=>d.includes(x)),we=d.length===2&&d.includes(0)&&d.includes(6);
  return(all?'Every day':wk?'Weekdays':we?'Weekends':d.map(x=>DOW[x].slice(0,3)).join(', '))+' · '+(MEALS.find(m=>m[0]===r.meal)||[0,r.meal])[1]+' · '+(r.end?'until '+longDate(r.end):'no end date')+(r.off?' · paused':'')}
 /* fills the planner from repeat rules and looping plans. Each rule/loop keeps a pointer, so a meal you delete never comes back. */
@@ -2487,13 +2518,14 @@ function viewPlanMonth(){const base=V.pm||(V.pd||today()).slice(0,8)+'01',m0=pd(
 const AISLES=[['Produce',/apple|banana|orange|lemon|lime|berr|grape|melon|peach|pear|mango|pineapple|avocado|lettuce|spinach|kale|salad|tomato|onion|garlic|pepper|carrot|broccoli|cucumber|potato|mushroom|zucchini|celery|cabbage|squash|cilantro|parsley|basil|herb|fruit|vegetable|asparagus|cauliflower|corn on/i],
  ['Dairy & eggs',/milk|cheese|yogurt|yoghurt|egg|butter|cream|cottage|kefir/i],['Meat & fish',/chicken|beef|pork|turkey|fish|salmon|tuna|shrimp|bacon|sausage|ham\b|steak|lamb/i],['Bakery',/bread|bagel|tortilla|wrap|bun\b|pita|muffin|roll\b/i],
  ['Frozen',/frozen|ice cream/i],['Pantry',/rice|pasta|noodle|oat|bean|lentil|chickpea|flour|sugar|oil|sauce|cereal|granola|nut|peanut|almond|seed|chip|cracker|soup|broth|spice|salt|honey|syrup|jam|tofu|hummus|protein|bar\b|quinoa|vinegar/i],['Drinks',/juice|coffee|tea\b|soda|water|drink/i]];
-const aisleOf=n=>{const m=AISLES.find(a=>a[1].test(String(n)));return m?m[0]:'Other'};
+const AISLE_FIRST=[['Frozen',/\bfrozen\b|\bice[- ]?cream\b/i],['Produce',/\begg ?plants?\b/i],['Pantry',/\b(peanut|almond|cashew|sunflower|apple) butter\b|sauce\b|\bbroth\b|\bstock\b|\bbouillon\b|\bsoup\b|\b(tomato|curry) paste\b|\bcanned\b/i],['Drinks',/\bjuice\b/i],['Dairy & eggs',/\bgoat('s)? (cheese|milk)\b/i]];
+const aisleOf=n=>{const m=AISLE_FIRST.find(a=>a[1].test(String(n)))||AISLES.find(a=>a[1].test(String(n)));return m?m[0]:'Other'};
 function viewGrocery(){const g=S.grocery,dn=g.filter(x=>x.done).length,mode=V.gg||'list',tot=g.filter(x=>!x.done).reduce((a,x)=>a+(+x.price||0),0);
  const groups=new Map();g.slice().sort((a,b)=>a.done-b.done).forEach(x=>{const key=mode==='aisle'?aisleOf(x.n||x.t):mode==='store'?(x.st||'Any store'):(x.by||'');let o=groups.get(key);if(!o){o={key,items:[]};groups.set(key,o)}o.items.push(x)});
  const order=[...groups.values()].sort((a,b)=>mode==='aisle'?[...AISLES.map(x=>x[0]),'Other'].indexOf(a.key)-[...AISLES.map(x=>x[0]),'Other'].indexOf(b.key):mode==='store'?String(a.key).localeCompare(b.key):(a.key||'9').localeCompare(b.key||'9'));
  const lbl=o=>mode==='list'?(o.key?'Buy '+longDate(o.key):'Any time'):o.key;
  const row=x=>{const meta=[x.by&&mode!=='list'?'buy '+longDate(x.by):'',x.st&&mode!=='store'?esc(x.st):'',x.price?'$'+(+x.price).toFixed(2):'',x.pw?esc(x.pw):''].filter(Boolean).join(' · ');
-  return`<div class="row"><button class="chk ${x.done?'d':''} f1" data-a="gtoggle" data-v="${x.id}"><i>${ic('check')}</i><span>${esc(x.t)}${meta?` <small class="mute">· ${meta}</small>`:''}</span></button><button class="ib" data-a="gedit" data-v="${x.id}" aria-label="Edit">${ic('edit','s')}</button><button class="ib" data-a="gdel" data-v="${x.id}" aria-label="Remove">${ic('x','s')}</button></div>`};
+  return`<div class="row"><button class="chk ${x.done?'d':''} f1" data-a="gtoggle" data-v="${x.id}"><i>${ic('check')}</i><span>${esc(x.t)}${meta?` <small class="mute">· ${meta}</small>`:''}${pNote(x)?` <small class="mute">· ${esc(pNote(x))}</small>`:''}</span></button><button class="ib" data-a="gedit" data-v="${x.id}" aria-label="Edit">${ic('edit','s')}</button><button class="ib" data-a="gdel" data-v="${x.id}" aria-label="Remove">${ic('x','s')}</button></div>`};
  const top=`<section class="card"><form data-f="grocery" class="row"><input name="t" placeholder="Add an item…" aria-label="Grocery item" required><button class="btn">${ic('plus','s')}</button></form><div class="chips mt"><button class="chip" data-a="makegrocery">${ic('cart','s')} Build from this week’s plan</button><button class="chip" data-a="gnext">Next few weeks…</button>${dn?`<button class="chip" data-a="cleargroc">Clear ${dn} checked</button>`:''}</div><p class="xs mute mt8">Group by</p>${chips([['list','Buy date'],['aisle','Aisle'],['store','Store']],mode,'ggroup')}</section>`;
  const list=g.length?order.map(o=>`<section class="card"><div class="hd"><h2>${esc(lbl(o))}</h2><span class="mute sm">${o.items.filter(x=>x.done).length}/${o.items.length}</span></div>${o.items.map(row).join('')}</section>`).join(''):`<section class="card"><p class="empty">Your list is empty. Plan some meals, then build it from the planner in one tap.</p></section>`;
  const have=`<section class="card"><div class="hd"><h2>Always have</h2></div><p class="xs mute mb">Staples you never buy. Words here are left off lists Lunch builds, like “rice” or “olive oil”. Track amounts and expiry dates in the Pantry tab.</p>${(S.stock||[]).length?`<div class="chips mb">${S.stock.map((x,i)=>`<button class="chip" data-a="stockdel" data-v="${i}" aria-label="Remove ${esc(x)}">${esc(x)} ${ic('x','s')}</button>`).join('')}</div>`:''}<form data-f="stockadd" class="row"><input name="t" placeholder="e.g. rice, olive oil, salt" aria-label="Item you already have"><button class="btn">${ic('plus','s')}</button></form></section>`;
@@ -2508,8 +2540,7 @@ function icsBuild(evs){const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Lunch
   L.push('SUMMARY:'+icsEsc(e.s));if(e.desc)L.push('DESCRIPTION:'+icsEsc(e.desc));L.push('BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEsc(e.s),e.t?'TRIGGER:-PT10M':'TRIGGER:PT9H','END:VALARM','END:VEVENT')});
  L.push('END:VCALENDAR');return L.join('\r\n')}
 async function sendIcs(name,evs){if(!evs.length)return toast('Nothing to export yet');const r=await deliver(name,icsBuild(evs),'text/calendar');if(r!=='cancelled')toast(r==='shared'?'Calendar file ready':'Calendar file downloaded')}
-function plItemsFor(p,ws){const map=new Map();ws.forEach(w=>{for(let d=1;d<=7;d++){entriesOf(plRead(p,w,d)).forEach(e=>{const r=e.rc&&S.recipes.find(x=>x.id===e.ref),ls=r?r.items.map(it=>({n:it.n,s:it.s,q:it.q*(e.q||1)/(r.serv||1)})):[{n:e.n,s:e.s,q:e.q||1}];ls.forEach(l=>{const key=l.n.toLowerCase(),o=map.get(key)||{n:l.n,s:l.s,q:0};o.q+=l.q;map.set(key,o)})})}});
- return[...map.values()].filter(o=>!stockHas(o.n)).map(o=>({n:o.n,t:`${o.n} · ${r1(r2q(o.q))} × ${o.s||'serving'}`}))}
+function plItemsFor(p,ws){const es=[];ws.forEach(w=>{for(let d=1;d<=7;d++)es.push(...entriesOf(plRead(p,w,d)))});return groceryLines(es)}
 Object.assign(ACT,{
  /* views */
  plview:v=>{V.pview=v;if(v==='month')V.pm=(V.pd||today()).slice(0,8)+'01';render()},
@@ -2553,8 +2584,8 @@ Object.assign(ACT,{
  gnext:()=>openModal(mhd('Shop for several weeks')+`<p class="mute mb">Combines your planned meals from this week onward into one list.</p><form data-f="gmulti"><label style="margin-top:0">How many weeks</label><select name="n">${[1,2,3,4,5,6].map(i=>`<option value="${i}" ${i===2?'selected':''}>${i}</option>`).join('')}</select><label>Shopping day (optional)</label><input type="date" name="by"><button class="btn full mt">Add to grocery list</button></form>`),
  gedit:v=>{const x=S.grocery.find(i=>i.id===v);if(!x)return;openModal(mhd('Edit item')+`<form data-f="gedit" data-id="${x.id}"><label style="margin-top:0">Item</label><input name="t" value="${esc(x.t)}" required><div class="f2"><div><label>Price ($)</label><input name="price" inputmode="decimal" value="${x.price||''}"></div><div><label>Store</label><input name="st" value="${esc(x.st||'')}" placeholder="e.g. ALDI"></div></div><label>Buy on (optional)</label><input type="date" name="by" value="${x.by||''}"><button class="btn full mt">Save</button></form>`)},
  stockdel:v=>{S.stock.splice(+v,1);save();render()},
- makegrocery:()=>{const items=weekGroceries(mon0(V.pd)),have=new Set(S.grocery.map(x=>x.t.toLowerCase()));let n=0;items.forEach(i=>{if(!have.has(i.t.toLowerCase())){S.grocery.push({id:uid(),t:i.t,n:i.n,done:false});n++}});
-  if(!items.length)return toast('Plan some meals for this week first');toast(n?`Added ${n} item${n>1?'s':''} to your grocery list`:'Your list already has everything');V.seg.plan='grocery';V.anim=true;save();go('plan')}
+ makegrocery:()=>{const items=weekGroceries(mon0(V.pd));
+  if(!items.length)return toast('Plan some meals for this week first');const r=addGroceryLines(items);toast(gToast(r,'Your list already has everything'));V.seg.plan='grocery';V.anim=true;save();go('plan')}
 });
 Object.assign(FORM,{
  ruleset:(f,el)=>{const id=el.dataset.id,days=f.getAll('rd').map(Number),end=f.get('end')||'';if(!days.length)return toast('Pick at least one day');
@@ -2575,11 +2606,13 @@ Object.assign(FORM,{
   keys.forEach(k=>{const day=S.plan[k];delete S.plan[k];const dst=planDay(ak(k,n));MEALS.forEach(([m])=>{dst[m]=(dst[m]||[]).concat(day[m]||[])})});closeModal(true);toast(`Shifted ${keys.length} day${keys.length===1?'':'s'} by ${n}`);commit()},
  pnote:(f,el)=>{const t=(f.get('t')||'').trim().slice(0,300);if(el.dataset.s==='pl'){const p=getPlan(V.plid);if(!p)return;p.notes=p.notes||{};const key=plKey(V.plw||1,V.pld||1);if(t)p.notes[key]=t;else delete p.notes[key]}else{if(t)S.pnote[V.pd]=t;else delete S.pnote[V.pd]}toast(t?'Note saved':'Note removed');commit()},
  stockadd:f=>{(f.get('t')||'').split(',').map(x=>x.trim().toLowerCase().slice(0,40)).filter(Boolean).forEach(x=>{if(!S.stock.includes(x))S.stock.push(x)});save();render()},
- gedit:(f,el)=>{const x=S.grocery.find(i=>i.id===el.dataset.id);if(!x)return closeModal(true);x.t=(f.get('t')||'').trim().slice(0,120)||x.t;const pr=num(f.get('price'));if(pr>0)x.price=Math.round(pr*100)/100;else delete x.price;const st=(f.get('st')||'').trim().slice(0,30);if(st)x.st=st;else delete x.st;const by=f.get('by')||'';if(by)x.by=by;else delete x.by;closeModal(true);commit()},
- gmulti:f=>{const n=clamp(r0(num(f.get('n'))||1),1,6),by=f.get('by')||'',items=weekGroceries(mon0(V.pd),n),have=new Set(S.grocery.map(x=>x.t.toLowerCase()));let c=0;items.forEach(i=>{if(!have.has(i.t.toLowerCase())){S.grocery.push({id:uid(),t:i.t,n:i.n,done:false,by});c++}});
-  closeModal(true);toast(!items.length?'Plan some meals first':c?`Added ${c} item${c>1?'s':''}`:'Your list already has everything');commit()},
- plshopmulti:f=>{const p=getPlan(V.plid),ws=f.getAll('w').map(Number);if(!p||!ws.length)return toast('Pick at least one week');const items=plItemsFor(p,ws),by=p.start?ws.map(w=>plShop(p,w)).sort()[0]:'',have=new Set(S.grocery.map(x=>x.t.toLowerCase()));let c=0;
-  items.forEach(i=>{if(!have.has(i.t.toLowerCase())){S.grocery.push({id:uid(),t:i.t,n:i.n,done:false,by,pw:p.n+' · Weeks '+ws.join(', ')});c++}});closeModal(true);toast(!items.length?'Add meals to those weeks first':c?`Added ${c} item${c>1?'s':''}`:'Your list already has everything');commit()},
+ gedit:(f,el)=>{const x=S.grocery.find(i=>i.id===el.dataset.id);if(!x)return closeModal(true);x.t=(f.get('t')||'').trim().slice(0,120)||x.t;const pr=num(f.get('price'));if(pr>0)x.price=Math.round(pr*100)/100;else delete x.price;const st=(f.get('st')||'').trim().slice(0,30);if(st)x.st=st;else delete x.st;const by=f.get('by')||'';if(by)x.by=by;else delete x.by;
+  if(x.done){const l=spList(),e=l.find(o=>o.gid===x.id);if(e){if(x.price>0){e.amt=x.price;e.st=x.st||''}else l.splice(l.indexOf(e),1)}else if(x.price>0)spAdd({amt:x.price,st:x.st,t:String(x.t).split(' · ')[0],d:x.dt,src:'grocery',gid:x.id})}
+  closeModal(true);commit()},
+ gmulti:f=>{const n=clamp(r0(num(f.get('n'))||1),1,6),by=f.get('by')||'',items=weekGroceries(mon0(V.pd),n),r=addGroceryLines(items,by);
+  closeModal(true);toast(!items.length?'Plan some meals first':gToast(r,'Your list already has everything'));commit()},
+ plshopmulti:f=>{const p=getPlan(V.plid),ws=f.getAll('w').map(Number);if(!p||!ws.length)return toast('Pick at least one week');const items=plItemsFor(p,ws),by=p.start?ws.map(w=>plShop(p,w)).sort()[0]:'',r=addGroceryLines(items,by,p.n+' · Weeks '+ws.join(', '));
+  closeModal(true);toast(!items.length?'Add meals to those weeks first':gToast(r,'Your list already has everything'));commit()},
  planapply:f=>{const p=getPlan(V.plid),s=f.get('s'),rep=!!f.get('rep'),times=+f.get('rt');if(!p||!s)return toast('Pick a start date');p.start=s;dropFuture(e=>e.pl===p.id);
   p.cy={start:s,times:times>=0?times:1,upto:ak(s,-1),rep};const len=p.weeks*7;ensureAuto(p.cy.times>0?ak(s,len*p.cy.times-1):ak(s,Math.max(len,84)-1));
   closeModal(true);V.pd=s;V.pview='week';V.seg.plan='planner';toast(p.cy.times===0?'On your planner and looping':'Plan added to your planner');save();go('plan')}
@@ -2841,7 +2874,7 @@ function pantryModal(p){p=p||{};const isNew=!p.id,vv=n=>n>0?r1(n):'',fo=(S.foods
  ${isNew?'':`<div class="chips mt8"><button type="button" class="chip" data-a="popen" data-v="${p.id}">Opened today</button><button type="button" class="chip" data-a="pgro" data-v="${p.id}">Add to grocery</button></div><button type="button" class="btn danger full mt8" data-a="pdel" data-v="${p.id}">${ic('trash','s')} Remove from pantry</button>`}
  ${hist?`<p class="xs mute mt">Recent purchases${low?` · lowest $${low.pr.toFixed(2)}${low.st?' at '+esc(low.st):''}`:''}</p><ul class="list">${hist}</ul>`:''}</form>`}
 const pGet=id=>(S.pantry||[]).find(x=>x.id===id);
-function pToGrocery(p){const t=p.n+(p.u?' · 1 '+p.u:''),have=new Set(S.grocery.map(x=>x.t.toLowerCase().split(' · ')[0]));if(have.has(p.n.toLowerCase()))return 0;const g={id:uid(),t,n:p.n.toLowerCase(),done:false};if(p.st)g.st=p.st;if(p.pr>0)g.price=+p.pr;S.grocery.push(g);return 1}
+function pToGrocery(p){const t=p.n+(p.u?' · 1 '+p.u:''),have=new Set(S.grocery.filter(x=>!x.done).map(x=>x.t.toLowerCase().split(' · ')[0]));if(have.has(p.n.toLowerCase()))return 0;const g={id:uid(),t,n:p.n.toLowerCase(),done:false};if(p.st)g.st=p.st;if(p.pr>0)g.price=+p.pr;S.grocery.push(g);return 1}
 Object.assign(ACT,{
  pantryadd:()=>openModal(pantryModal()),
  pantryedit:v=>{const p=pGet(v);if(p)openModal(pantryModal(p))},
@@ -2863,7 +2896,7 @@ Object.assign(FORM,{
   p.ex=g('ex');p.ex=pAutoExp(p);if(fresh){if(p.q>0)p.buys=[{d:p.bd||today(),q:p.q,pr:p.pr,st:p.st}];S.pantry.push(p)}
   closeModal(true);toast('Saved');commit()},
  pbuy:(f,el)=>{const p=pGet(el.dataset.id);if(!p)return closeModal(true);const q=Math.max(0,num(f.get('q'))||0);if(!q)return toast('Enter how many');const pr=Math.round(Math.max(0,num(f.get('pr'))||0)*100)/100,st=(f.get('st')||'').trim().slice(0,40),d=f.get('bd')||today();
-  p.q=Math.round((p.q+q)*100)/100;if(pr)p.pr=pr;if(st)p.st=st;p.bd=d;p.od='';p.ex=f.get('ex')||'';p.ex=pAutoExp(p);p.buys=(p.buys||[]).concat({d,q,pr,st}).slice(-30);closeModal(true);toast('Added to your pantry');commit()}
+  p.q=Math.round((p.q+q)*100)/100;if(pr)p.pr=pr;if(st)p.st=st;p.bd=d;const old=p.q>q?p.ex:'';p.od='';p.ex=f.get('ex')||'';p.ex=pAutoExp(p);if(old&&(!p.ex||old<p.ex))p.ex=old;p.buys=(p.buys||[]).concat({d,q,pr,st}).slice(-30);closeModal(true);toast('Added to your pantry');commit()}
 });
 /* live price per serving while typing in the food form */
 document.addEventListener('input',e=>{const fm=e.target.closest&&e.target.closest('form[data-f="food"]');if(!fm)return;const g=n=>parseFloat((fm.elements[n]||{}).value)||0,el=fm.querySelector('#fpc');if(el)el.textContent=priceHint({pr:g('pr'),spc:g('spc'),sz:g('pz'),u:(fm.elements.pu||{}).value})});
@@ -3649,7 +3682,7 @@ function weekView(){const p=P(),off=V.p5w||0,m=ak(mon(today()),off*7),T=targets(
  <div class="row g8 mt"><button class="btn soft f1" data-a="p5go" data-v="prep">Meal prep</button><button class="btn soft f1" data-a="p5go" data-v="grocery">Groceries</button></div><p class="xs mute mt8">These numbers go into your weekly review.</p></section>`;
  const id=pantryIdeas(),ideas=`<section class="card"><h3>Cook from your pantry</h3>${id.length?id.map(x=>`<div class="row sp" style="padding:8px 0;border-top:1px solid var(--line)"><div><b class="sm">${esc(x.r.n||x.r.name||'Recipe')}</b><p class="xs mute">${x.n} of ${x.t} ingredients on hand${x.urgent?' · uses food that expires soon':''}</p></div></div>`).join(''):`<p class="mute sm mt8">${(S.pantry||[]).length?'No saved recipe matches your pantry yet.':'Add items to your pantry and matching recipes show here.'}</p>`}<button class="go" data-a="p5go" data-v="pantry">Open pantry ${ic('arrow')}</button></section>`;
  return tgt+wkt+trend+done+(window.nutCheck?window.nutCheck():'')+ideas}
-const _vn=VIEWS.nutrition,tabs=cur=>seg([['food','Food diary'],['week','This week'],['plans','Meal plans'],['recipes','Recipes'],['grocery','Groceries'],['pantry','Pantry'],['prep','Meal prep']],cur,'seg-nutrition').replace('class="seg"','class="seg" style="overflow-x:auto"').replace(/<button type="button"/g,'<button type="button" style="flex:none"');
+const _vn=VIEWS.nutrition,tabs=cur=>seg([['food','Food diary'],['week','This week'],['plans','Meal plans'],['recipes','Recipes'],['grocery','Groceries'],['haul','Haul planner'],['pantry','Pantry'],['prep','Meal prep']],cur,'seg-nutrition').replace('class="seg"','class="seg" style="overflow-x:auto"').replace(/<button type="button"/g,'<button type="button" style="flex:none"');
 VIEWS.nutrition=viewNutrition=function(){const sub=V.seg.nutrition||'food';
  if(sub==='week')return `<div class="top"><div><p class="eyebrow">FOOD · MEALS · NUTRITION</p><h1>Nutrition</h1></div></div>${tabs(sub)}${weekView()}`;
  return _vn.apply(this,arguments).replace(/<div class="seg" role="group">[\s\S]*?<\/div>/,tabs(sub))};
@@ -4651,10 +4684,15 @@ const spList=()=>{const j=J();if(!Array.isArray(j.spend))j.spend=[];return j.spe
 const spAdd=o=>{const a=Math.round((+o.amt||0)*100)/100;if(!(a>0))return false;const l=spList();
  l.push({id:uid(),d:o.d||today(),amt:a,st:String(o.st||'').slice(0,40),cat:o.cat||'Groceries',t:String(o.t||'').slice(0,80),src:o.src||'manual',gid:o.gid||''});
  if(l.length>2000)l.splice(0,l.length-2000);return true};
+window.spList=spList;window.spAdd=spAdd; /* the grocery edit form lives in an earlier script and needs these */
+function pantryIn(x){S.pantry=S.pantry||[];let p=S.pantry.find(i=>sing(i.n)===gName(x)),made=0;const m=String(x.t).match(/ · ([\d.]+) × (.+)$/);
+ if(!p){p={id:uid(),n:String(x.n||String(x.t).split(' · ')[0]).slice(0,80),q:0,min:0,u:m?m[2].slice(0,20):'',loc:'Pantry',buys:[]};S.pantry.push(p);made=1}
+ const q=m&&sing(m[2])===sing(p.u)?+m[1]||1:1;p.q=Math.round((p.q+q)*100)/100;x.pa={id:p.id,q,made}}
+function pantryOut(x){const a=x.pa;if(!a)return;const p=(S.pantry||[]).find(i=>i.id===a.id);if(p){p.q=Math.max(0,Math.round((p.q-a.q)*100)/100);if('ex' in a)p.ex=a.ex;if(a.made&&!p.q)S.pantry=S.pantry.filter(i=>i!==p)}delete x.pa}
 Object.assign(ACT,{
  gtoggle:v=>{const x=S.grocery.find(i=>i.id===v);if(!x)return;x.done=!x.done;
-  if(x.done){x.dt=today();bump('g',x.dt,1);if(x.price>0&&!spList().some(s=>s.gid===x.id))spAdd({amt:x.price,st:x.st,t:String(x.t).split(' · ')[0],src:'grocery',gid:x.id})}
-  else{if(x.dt)bump('g',x.dt,-1);delete x.dt;const l=spList();for(let i=l.length-1;i>=0;i--)if(l[i].gid===x.id)l.splice(i,1)}
+  if(x.done){pantryIn(x);x.dt=today();bump('g',x.dt,1);if(x.price>0&&!spList().some(s=>s.gid===x.id))spAdd({amt:x.price,st:x.st,t:String(x.t).split(' · ')[0],src:'grocery',gid:x.id})}
+  else{pantryOut(x);if(x.dt)bump('g',x.dt,-1);delete x.dt;const l=spList();for(let i=l.length-1;i>=0;i--)if(l[i].gid===x.id)l.splice(i,1)}
   save();render()},
  ptoggle:v=>{const x=S.prep.find(i=>i.id===v);if(!x)return;x.done=!x.done;
   if(x.done){x.dt=today();bump('p',x.dt,1)}else{if(x.dt)bump('p',x.dt,-1);delete x.dt}
@@ -4694,7 +4732,9 @@ Object.assign(FORM,{
 });
 /* purchases logged from the pantry count as spending too */
 {const pb=FORM.pbuy;FORM.pbuy=(f,el)=>{const p=pGet(el.dataset.id),q=Math.max(0,num(f.get('q'))||0),pr=Math.max(0,num(f.get('pr'))||0);
-  pb(f,el);if(p&&q&&pr>0)spAdd({amt:q*pr,st:(f.get('st')||'').trim(),t:p.n,d:f.get('bd')||today(),src:'pantry',cat:'Groceries'})}}
+  pb(f,el);if(!p||!q)return;const d=f.get('bd')||today(),hit=S.grocery.filter(x=>!x.done&&gName(x)===sing(p.n));
+  hit.forEach((x,i)=>{x.done=true;x.dt=d;bump('g',d,1);if(!i)x.pa={id:p.id,q,made:0}});
+  if(pr>0)spAdd({amt:q*pr,st:(f.get('st')||'').trim(),t:p.n,d,src:'pantry',cat:'Groceries',gid:hit[0]?hit[0].id:''});save();render()}}
 
 /* ----- ingredient swaps ----- */
 const SW=[
@@ -4892,10 +4932,10 @@ function ideas(){
 
 /* ---------- 3. Meal-prep calendar (Nutrition, Meal prep tab) ---------- */
 function prepCal(){
- const T=T0(),p=S.prep||[],shop=new Set((S.plans||[]).filter(x=>x.start).map(x=>+x.shop)),pdays=new Set((S.plans||[]).filter(x=>x.start).map(x=>+x.prep));
+ const T=T0(),p=S.prep||[],shop=new Set((S.plans||[]).filter(x=>x.start).map(x=>+x.shop)),pdays=new Set((S.plans||[]).filter(x=>x.start).flatMap(x=>Array.from({length:x.weeks},(_,i)=>plPrep(x,i+1))));
  const any=p.filter(x=>x.day===''||x.day==null).length;
  const rows=rangeDays(T,ak(T,13)).map(k=>{const dow=pd(k).getDay(),ts=p.filter(x=>x.by?x.by===k:String(x.day)===String(dow)),tags=[];
-  if(shop.has(dow))tags.push('Shopping day');if(pdays.has(dow)&&(S.plans||[]).some(x=>x.start&&x.prep!==x.shop))tags.push('Prep day');
+  if(shop.has(dow))tags.push('Shopping day');if(pdays.has(k))tags.push('Prep day');
   if(!ts.length&&!tags.length)return '';
   return `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div class="row sp" style="gap:8px"><b class="sm">${fd(k,{weekday:'short',month:'short',day:'numeric'})}${k===T?' · today':''}</b><span class="mute xs">${tags.join(' · ')}</span></div>${ts.map(x=>`<p class="sm ${x.done?'mute':''}" style="overflow-wrap:anywhere">${x.done?'Done · ':''}${esc(x.t)}</p>`).join('')}</div>`}).join('');
  return sec('Next two weeks',`<p class="mute sm">Prep tasks and shopping days on a calendar. Add tasks below and choose a day to place them.</p>${rows||'<p class="empty">No prep tasks have a day yet.</p>'}${any?`<p class="mute xs mt8">${any} task${any===1?'':'s'} set to any day.</p>`:''}`,'MEAL-PREP CALENDAR')}
@@ -4908,7 +4948,7 @@ function planItems(){
   {t:'Workouts planned',v:wo+' next week',ok:wo>0,d:'fitness',b:'Plan'},
   {t:'Rest days planned',v:rs+' next week',ok:rs>0,d:'fitness',b:'Plan'},
   {t:'Meals planned',v:meals+' of 7 days',ok:meals>=4,d:'nutrition|plans',b:'Plan'},
-  {t:'Grocery list',v:(S.grocery||[]).filter(x=>!x.done).length+' left to buy',ok:(S.grocery||[]).length>0,d:'nutrition|grocery',b:'Open'},
+  {t:'Grocery list',v:(S.grocery||[]).filter(x=>!x.done).length+' left to buy',ok:(S.grocery||[]).some(x=>!x.done),d:'nutrition|grocery',b:'Open'},
   {t:'Meal prep tasks',v:(S.prep||[]).length+' on the list',ok:(S.prep||[]).length>0,d:'nutrition|prep',b:'Open'}]}
 function planModal(){const it=planItems();
  openModal(mhd('Plan next week')+`<p class="mute sm mb">Five quick checks. Skip anything that does not fit your week.</p>${it.map(x=>`<div class="row sp" style="gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><div style="min-width:0"><b class="sm">${x.t}</b><p class="mute xs">${x.v}${x.ok?' · ready':''}</p></div><button type="button" class="btn sm ${x.ok?'ghost':'soft'}" data-a="r6go" data-v="${x.d}">${x.b}</button></div>`).join('')}<p class="mute xs mt8">Your weekly review is on Friday and the weigh-in on your weigh-in day. Both show on the Home page.</p><button type="button" class="btn full mt" data-a="close">Done</button>`)}
@@ -5113,5 +5153,75 @@ const all=()=>document.querySelectorAll('.seg').forEach(upd);
 new MutationObserver(()=>requestAnimationFrame(all)).observe(document.getElementById('app'),{childList:true,subtree:true});
 document.addEventListener('scroll',e=>{if(e.target.classList&&e.target.classList.contains('seg'))upd(e.target)},true);
 addEventListener('resize',all);all()})();
+</script>
+<script>
+/* ---------- Haul planner: packages, leftovers, trips, run-out dates, budget ---------- */
+{
+const EX=[['Eggs','dozen',3],['Greek yogurt','32 oz',6],['Tofu','14 oz',12],['Green lentils','16 oz',4],['Chickpeas','can',4],['Broccoli','12 oz',13],['Diced tomatoes','14.5 oz can',7],['Pepper/onion blend','12 oz',4],['Russet potatoes','10 lb bag',1],['Yellow onions','3 lb bag',1],['Oats (2.1 kg)','42 oz',1.76],['Peanut butter (1.35 kg)','16 oz',2.97]];
+const H=()=>{const h=S.haul=S.haul||{};h.src=h.src||'list';h.len=h.len||4;h.every=h.every||1;if(h.bud==null)h.bud=25;h.list=h.list||[];h.info=h.info||{};if(!h.start||h.start<today())h.start=today();return h};
+const key=n=>String(n).toLowerCase().replace(/\s*\(.*?\)/g,'').trim();
+const pant=n=>(S.pantry||[]).find(p=>key(p.n)===key(n));
+const up=x=>Math.max(0,Math.ceil(x-1e-6));
+const done=()=>{save();render()};
+const fdm=k=>fd(k,{month:'short',day:'numeric'});
+/* weekly use of every item, in packages */
+function items(){const h=H(),m=new Map();if(h.src==='cal')ensureAuto(ak(today(),27));
+ const get=(n,s)=>{const k=key(n);if(!m.has(k))m.set(k,{k,n,s:s||'',w:[]});return m.get(k)};
+ if(h.src==='list')h.list.forEach(x=>{const o=get(x.n,x.pack);o.w=[x.use/4,x.use/4,x.use/4,x.use/4]});
+ else{const p=h.src==='cal'?null:(S.plans||[]).find(p=>p.id===h.src),weeks=p?p.weeks:4;
+  for(let w=0;w<weeks;w++)for(let d=0;d<7;d++){const day=p?plRead(p,w+1,d+1):S.plan[ak(today(),w*7+d)];if(!day)continue;
+   entriesOf(day).filter(e=>!e.sk).forEach(e=>{const r=e.rc&&S.recipes.find(x=>x.id===e.ref),ls=r?r.items.map(i=>({n:i.n,s:i.s,ref:i.ref,q:i.q*(e.q||1)/(r.serv||1)})):[{n:e.n,s:e.s,ref:e.ref,q:e.q||1}];
+    ls.forEach(l=>{if((S.stock||[]).some(x=>x&&l.n.toLowerCase().includes(x)))return;const o=get(l.n,l.s);o.ref=o.ref||l.ref;o.w[w]=(o.w[w]||0)+l.q})})}
+  m.forEach(o=>{o.w=Array.from({length:weeks},(_,i)=>o.w[i]||0)})}
+ return[...m.values()].map(o=>{const i=h.info[o.k]||{},p=pant(o.n),f=(S.foods||[]).find(x=>x.id===o.ref),pk=(f&&f.pk)||{};
+  o.spp=h.src==='list'?1:+(i.spp||(p&&p.spc)||pk.spc)||0;
+  o.price=+(i.price!=null?i.price:(p&&p.pr)||pk.pr)||0;
+  if(o.spp&&h.src!=='list')o.w=o.w.map(q=>q/o.spp);
+  o.avg=o.w.reduce((a,b)=>a+b,0)/o.w.length;
+  /* what is left now: last count minus planned use since then */
+  o.have=p?Math.max(0,(+p.q||0)-(p.hc&&p.q===p.hcq?Math.max(0,dd(p.hc,today()))*o.avg/7:0)):0;
+  return o})}
+const need=(o,weeks)=>{let t=0;for(let i=0;i<weeks;i++)t+=o.w[i%o.w.length];return t};
+function trips(list,len,every){const out=[],got={};
+ for(let a=0;a<len;a+=every){const t={date:ak(H().start,a*7),weeks:Math.min(every,len-a),rows:[],cost:0,nop:0};
+  list.forEach(o=>{if(!o.spp)return;const n=up(need(o,a+t.weeks)-o.have-(got[o.k]||0));if(n){got[o.k]=(got[o.k]||0)+n;t.rows.push({o,n});t.cost+=n*o.price;if(!o.price)t.nop++}});out.push(t)}
+ return out}
+const runOut=o=>o.avg>0?ak(today(),Math.floor(o.have/o.avg*7)):null;
+const seg2=(a,cur,list)=>`<div class="chips">${list.map(([v,l])=>`<button class="chip" data-a="${a}" data-v="${v}" aria-pressed="${String(cur)===String(v)}">${l}</button>`).join('')}</div>`;
+const num_=(c,k,v,l)=>`<label class="f1 xs">${l}<input type="number" min="0" step="any" inputmode="decimal" data-c="${c}" data-k="${esc(k)}" value="${v===''?'':Math.round(v*100)/100}"></label>`;
+window.viewHaul=function(){const h=H(),list=items(),T=trips(list,h.len,h.every);
+ const total=T.reduce((a,t)=>a+t.cost,0),bud=h.bud*h.len,nop=T.reduce((a,t)=>a+t.nop,0),miss=list.filter(o=>!o.spp).length;
+ const outs=list.filter(o=>o.spp&&o.avg>0).map(o=>({o,d:runOut(o)})).sort((a,b)=>a.d<b.d?-1:1),first=outs[0];
+ const setup=`<section class="card"><div class="hd"><h2>Haul planner</h2></div><label>Food to shop for</label><select data-c="hsrc"><option value="list">My shopping staples</option><option value="cal"${h.src==='cal'?' selected':''}>Calendar, next 4 weeks</option>${(S.plans||[]).map(p=>`<option value="${p.id}"${h.src===p.id?' selected':''}>${esc(p.n)}</option>`).join('')}</select>
+ <p class="sm b mt">Plan food for</p>${seg2('hlen',h.len,[[1,'1 week'],[2,'2 weeks'],[4,'4 weeks']])}<p class="sm b mt">Each trip buys</p>${seg2('hevery',h.every,[[1,'1 week'],[2,'2 weeks'],[4,'4 weeks']])}
+ <div class="row g8 mt">${num_('hbud','',h.bud,'Budget per week ($)')}<label class="f1 xs">First trip<input type="date" data-c="hstart" value="${h.start}"></label></div></section>`;
+ const sum=`<section class="card"><div class="stats s3"><div class="stat"><b>$${total.toFixed(2)}</b><span>of $${bud.toFixed(0)}</span></div><div class="stat"><b>${T.length}</b><span>trip${T.length>1?'s':''}</span></div><div class="stat"><b>${first?fdm(first.d):'—'}</b><span>first run-out</span></div></div>
+ <p class="sm mt8">${total>bud?`Over budget by $${(total-bud).toFixed(2)}.`:nop?`${nop} purchase${nop>1?'s have':' has'} no price yet, so the total is incomplete.`:`$${(bud-total).toFixed(2)} left.`}${miss?` ${miss} item${miss>1?'s need':' needs'} servings per package below.`:''}</p>
+ ${first?`<p class="sm">Next shop: by <b>${longDate(first.d<today()?today():first.d)}</b>, when ${esc(first.o.n)} runs out.</p>`:''}</section>`;
+ const tr=T.map((t,i)=>`<section class="card"><div class="hd"><h2>Trip ${i+1}: ${fdm(t.date)}</h2><span class="mute sm">$${t.cost.toFixed(2)}${t.nop?' + unpriced':''}</span></div>${t.rows.length?t.rows.map(r=>`<div class="row sp sm mt8"><span>${esc(r.o.n)} <span class="mute">${esc(r.o.s)}</span></span><b>× ${r.n}</b></div>`).join('')+`<div class="row g8 mt"><button class="btn soft sm" data-a="hlist" data-v="${i}">Add to grocery list</button><button class="btn sm" data-a="hbought" data-v="${i}">I bought these</button></div>`:'<p class="mute sm">Your pantry covers this one.</p>'}</section>`).join('');
+ const cmp=list.length?`<section class="card"><h2>Packages to buy</h2><table class="tbl"><thead><tr><th>Item</th><th>4 wk</th><th>2 wk</th><th>1 wk</th></tr></thead><tbody>${list.map(o=>`<tr><td>${esc(o.n)}</td>${[4,2,1].map(w=>`<td>${o.spp?up(need(o,w)-o.have):'?'}</td>`).join('')}</tr>`).join('')}</tbody></table><p class="xs mute">Pantry leftovers already subtracted.</p></section>`:'';
+ const stock=list.length?`<section class="card"><h2>At home and prices</h2>${list.map(o=>{const d=o.spp?runOut(o):null;return`<div class="mt"><div class="row sp sm"><b>${esc(o.n)}</b><span class="mute">${d?(o.have>0?'runs out '+fdm(d):'out'):''}</span></div><div class="row g8">${num_('hhave',o.n,o.have,'Packages left')}${num_('hprice',o.k,o.price||'','$ each')}${h.src==='list'?num_('huse',o.k,o.avg*4,'Used in 4 wk'):num_('hspp',o.k,o.spp||'','Servings/pkg')}</div></div>`}).join('')}</section>`:'';
+ const add=h.src==='list'?`<section class="card"><h2>Add staples</h2><p class="mute xs">One per line: name (size), then packages for 4 weeks.</p><textarea id="hpaste" rows="3" placeholder="Eggs (dozen) 3"></textarea><div class="row g8 mt"><button class="btn sm" data-a="hadd">Add items</button>${h.list.length?'<button class="btn ghost sm" data-a="hclear">Clear list</button>':'<button class="btn soft sm" data-a="hex">Use my 4-week example</button>'}</div></section>`:'';
+ return setup+(list.length?sum+tr+cmp+stock:'<section class="card"><p class="empty">Nothing to shop for yet. Add staples or pick a meal plan.</p></section>')+add};
+const put=(n,q)=>{S.pantry=S.pantry||[];let p=pant(n);if(!p){p={id:uid(),n,q:0,u:'pack'};S.pantry.push(p)}p.q=Math.round(q*100)/100;p.hc=today();p.hcq=p.q};
+const info=(k,f,v)=>{const h=H();(h.info[k]=h.info[k]||{})[f]=v};
+const trip=i=>trips(items(),H().len,H().every)[+i];
+const addItem=(n,pack,use)=>{const l=H().list,x=l.find(x=>key(x.n)===key(n));if(x){x.use=use;x.pack=pack||x.pack}else l.push({n,pack,use})};
+Object.assign(ACT,{
+ hlen:v=>{H().len=+v;done()},hevery:v=>{H().every=+v;done()},
+ hex:()=>{EX.forEach(x=>addItem(...x));done()},
+ hclear:async()=>{if(await ask('Remove all staples from the planner? Your pantry stays.','Remove')){H().list=[];done()}},
+ hadd:()=>{let n=0;document.getElementById('hpaste').value.split('\n').forEach(l=>{const m=l.trim().match(/^(.+?)(?:\s*\((.*?)\))?[\s,:]+([\d.]+)(?:[\s,]+[\d.]+)*$/);if(m){addItem(m[1].trim(),m[2]||'',+m[3]);n++}});if(!n)return toast('End each line with a number, like: Eggs (dozen) 3');done()},
+ hlist:v=>{let c=0;trip(v).rows.forEach(({o,n})=>{const t=`${o.n} · ${n} × ${o.s||'package'}`;if(!S.grocery.some(g=>g.t===t&&!g.done)){S.grocery.push({id:uid(),t,n:o.k,done:false,price:o.price*n||undefined,by:trip(v).date});c++}});done();toast(c?c+' added to your grocery list':'Already on your list')},
+ hbought:async v=>{const t=trip(v);if(!await ask('Add this trip’s packages to your pantry?','Add to pantry','Bought these?'))return;t.rows.forEach(({o,n})=>put(o.n,o.have+n));done();toast('Pantry updated')}
+});
+Object.assign(CHG,{
+ hsrc:el=>{H().src=el.value;done()},hbud:el=>{H().bud=Math.max(0,+el.value||0);done()},hstart:el=>{H().start=el.value||today();done()},
+ hhave:el=>{put(el.dataset.k,Math.max(0,+el.value||0));done()},
+ hprice:el=>{info(el.dataset.k,'price',Math.max(0,+el.value||0));done()},
+ hspp:el=>{info(el.dataset.k,'spp',Math.max(0,+el.value||0));done()},
+ huse:el=>{const x=H().list.find(x=>key(x.n)===el.dataset.k);if(x){x.use=Math.max(0,+el.value||0);done()}}
+});
+}
 </script>
 </body></html>
