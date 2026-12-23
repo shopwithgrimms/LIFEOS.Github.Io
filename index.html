@@ -856,7 +856,7 @@ function norm(o){const d=defS();o=o&&typeof o==='object'?o:{};
  S.stock=S.stock.filter(x=>typeof x==='string').slice(0,200);
  S.pantry=S.pantry.filter(p=>p&&typeof p==='object'&&p.id&&typeof p.n==='string').slice(0,1000).map(p=>({...p,n:p.n.slice(0,80),q:+p.q>=0?+p.q:0,min:+p.min>0?+p.min:0,buys:Array.isArray(p.buys)?p.buys.slice(-30):[]}));
  ['weights','meas','log','plan','ach','pnote'].forEach(k=>{if(!S[k]||typeof S[k]!=='object'||Array.isArray(S[k]))S[k]={}});
- if(!Array.isArray(S.mtypes))S.mtypes=d.mtypes;S.mtypes=S.mtypes.filter(t=>t&&t.id&&t.n).map(t=>({id:String(t.id),n:String(t.n),u:t.u||'len',g:t.g>0?+t.g:0}));
+ if(!Array.isArray(S.mtypes))S.mtypes=d.mtypes;S.mtypes=S.mtypes.filter(t=>t&&t.id&&t.n).map(t=>({id:String(t.id),n:String(t.n),u:t.u||'len',g:t.g>0?+t.g:0,ga:t.ga?1:0}));
  if(!(S.mv>=2)){DEFMEAS.forEach(([id,n])=>{if(NEWM.includes(id)&&!S.mtypes.some(t=>t.id===id))S.mtypes.push({id,n,u:'len',g:0})});S.mv=2}
  S.goals.ov=(S.goals.ov&&typeof S.goals.ov==='object'&&!Array.isArray(S.goals.ov))?S.goals.ov:{};
  if(!S.set.bottles||!S.set.bottles.length)S.set.bottles=d.set.bottles;
@@ -1627,8 +1627,11 @@ function autoGoals(){const p=S.prof;if(!p||!S.mtypes)return;const h2=(p.h/100)**
  S0={waist:[2.2,1.85],hips:[1.75,1.35],chest:[1.55,1.7],thigh:[1.25,1.1],arm:[.78,.85],neck:[.4,.55]},est=bodyAt(p.goal),ds=Object.keys(S.meas).sort().reverse(),ws=Object.keys(S.weights).sort();
  S.mtypes.forEach(m=>{const c=S0[m.id];if(!c||(m.g>0&&!m.ga))return;let v=est[m.id];const d=ds.find(k=>S.meas[k][m.id]>0);
   if(d){const wk=ws.filter(k=>k<=d).pop()||ws[0],kg=wk?S.weights[wk]:curW();v=S.meas[d][m.id]+(c[0]*(1-t)+c[1]*t)*(p.goal-kg)/h2}
-  if(v>0){m.g=Math.round(v*10)/10;m.ga=1}})}
-function mgoalModal(id){const t=mt(id);if(!t)return'';const u=mUnit(id);return mhd(esc(t.n)+' goal')+`<form data-f="mgoalset" data-id="${esc(id)}"><label style="margin-top:0">Goal (${esc(u)})</label><input name="g" inputmode="decimal" value="${t.g>0?f1(mDisp(id,t.g)):''}" placeholder="e.g. 80" autofocus><p class="xs mute mt8">Lunch draws your goal on the chart and projects a date from your recent pace. Waist, hips, chest, thigh, arm and neck goals fill in automatically from your goal weight. Type your own to override, or leave blank to go back to automatic.</p><button class="btn full mt">Save goal</button></form>`}
+  if(v>0){m.g=Math.round(v*10)/10;m.ga=1}});
+ const last=id=>{const k=ds.find(k=>S.meas[k][id]>0);return k?S.meas[k][id]:0},R={shoulders:['chest',.6],belly:['waist',1],forearm:['arm',.5],wrist:['arm',.15],calf:['thigh',.6],knee:['thigh',.6],ankle:['thigh',.2]};
+ S.mtypes.forEach(m=>{const c=R[m.id];if(!c||(m.g>0&&!m.ga))return;const r=S.mtypes.find(x=>x.id===c[0]),a=last(m.id),b=last(c[0]);
+  if(a&&b&&r&&r.g>0){m.g=Math.round(a*(1-c[1]*(1-r.g/b))*10)/10;m.ga=1}})}
+function mgoalModal(id){const t=mt(id);if(!t)return'';const u=mUnit(id);return mhd(esc(t.n)+' goal')+`<form data-f="mgoalset" data-id="${esc(id)}"><label style="margin-top:0">Goal (${esc(u)})</label><input name="g" inputmode="decimal" value="${t.g>0?f1(mDisp(id,t.g)):''}" placeholder="e.g. 80" autofocus><p class="xs mute mt8">Lunch draws your goal on the chart and projects a date from your recent pace. Goals (except inseam and torso, which don’t change with weight) fill in automatically from your goal weight. Type your own to override, or leave blank to go back to automatic.</p><button class="btn full mt">Save goal</button></form>`}
 
 function photoCompare(ph){
  if(ph.length<2)return'';
