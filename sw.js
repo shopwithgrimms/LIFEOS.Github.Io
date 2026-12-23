@@ -1,7 +1,7 @@
 /* Lunch service worker: makes the app work offline.
    Pages are fetched fresh when online and fall back to the saved copy when offline.
    Bump CACHE when you want every device to drop its old saved files. */
-const CACHE = 'lunch-v1';
+const CACHE = 'lunch-v3';
 const FILES = [
   './',
   'index.html',
